@@ -34,7 +34,10 @@ class ClaudeCliProvider(ProviderBase):
     def icon(self) -> str:
         return ""
 
-    def run(self, prompt: str, session_id: str | None = None, use_resume: bool = False) -> ProviderResult:
+    def run(
+        self, prompt: str, session_id: str | None = None, use_resume: bool = False, **kwargs: object
+    ) -> ProviderResult:
+        _ = kwargs
         command = self._config.command_template.strip()
         if use_resume and session_id and self._config.resume_template:
             command = self._config.resume_template.format(session_id=session_id)

@@ -1,4 +1,4 @@
-.PHONY: dev build test lint release clean help run
+.PHONY: dev build test lint release clean help run standalone validate
 
 # Default target
 help:
@@ -14,6 +14,8 @@ help:
 	@echo "  release  Version bump, tag, publish (requires VERSION=x.y.z)"
 	@echo "  clean    Remove build artifacts"
 	@echo "  run      Run aeo-crucible help"
+	@echo "  standalone  Build PyInstaller binary and copy to /opt/bin"
+	@echo "  validate  Run formatter, linter, typecheck, and tests"
 	@echo ""
 
 dev:
@@ -36,3 +38,10 @@ clean:
 
 run:
 	uv run aeo-crucible --help
+
+standalone:
+	uv run pyinstaller aeo-crucible.spec
+	install -d /opt/bin
+	install -m 0755 dist/aeo-crucible /opt/bin/aeo-crucible
+
+validate: lint test

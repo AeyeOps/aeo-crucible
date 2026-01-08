@@ -25,6 +25,7 @@ def main() -> int:
     content = pyproject.read_text()
     # Simple replacement - assumes version line format
     import re
+
     content = re.sub(r'version = "[^"]+"', f'version = "{version}"', content)
     pyproject.write_text(content)
 

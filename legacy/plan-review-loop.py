@@ -499,7 +499,9 @@ class PlannerBase(ABC):
 class ClaudeReviewer(ReviewerBase):
     """Claude Code as reviewer (clean context, read-only)."""
 
-    def __init__(self, config: ClaudeReviewerConfig, working_directory: str, console_output: ConsoleOutput | None = None) -> None:
+    def __init__(
+        self, config: ClaudeReviewerConfig, working_directory: str, console_output: ConsoleOutput | None = None
+    ) -> None:
         self.config = config
         self.working_directory = working_directory
         self.console = console_output
@@ -539,8 +541,7 @@ class ClaudeReviewer(ReviewerBase):
         if result.returncode != 0:
             if logger:
                 logger.error(
-                    f"{cycle} Claude reviewer failed (exit={result.returncode}, {elapsed:.1f}s): "
-                    f"{result.stderr}"
+                    f"{cycle} Claude reviewer failed (exit={result.returncode}, {elapsed:.1f}s): {result.stderr}"
                 )
             return ReviewResult(
                 findings="",
@@ -582,7 +583,9 @@ class CodexReviewer(ReviewerBase):
     JSON mode is prioritized if --json is in command_template.
     """
 
-    def __init__(self, config: CodexReviewerConfig, working_directory: str, console_output: ConsoleOutput | None = None) -> None:
+    def __init__(
+        self, config: CodexReviewerConfig, working_directory: str, console_output: ConsoleOutput | None = None
+    ) -> None:
         self.config = config
         self.working_directory = working_directory
         self.console = console_output
@@ -663,10 +666,7 @@ class CodexReviewer(ReviewerBase):
 
         if result.returncode != 0:
             if logger:
-                logger.error(
-                    f"{cycle_label} Codex failed (exit={result.returncode}, {elapsed:.1f}s): "
-                    f"{result.stderr}"
-                )
+                logger.error(f"{cycle_label} Codex failed (exit={result.returncode}, {elapsed:.1f}s): {result.stderr}")
             return ReviewResult(
                 findings="",
                 raw_output=raw_output,
@@ -740,8 +740,7 @@ class CodexReviewer(ReviewerBase):
             # Marker not found - return full output and log warning
             if logger:
                 logger.warning(
-                    f"Codex findings marker '{marker}' not found in output. "
-                    f"Using full output ({len(output)} chars)"
+                    f"Codex findings marker '{marker}' not found in output. Using full output ({len(output)} chars)"
                 )
             return output
 
@@ -798,8 +797,7 @@ class GeminiReviewer(ReviewerBase):
         if result.returncode != 0:
             if logger:
                 logger.error(
-                    f"{cycle_label} GeminiReviewer failed (exit={result.returncode}, {elapsed:.1f}s): "
-                    f"{result.stderr}"
+                    f"{cycle_label} GeminiReviewer failed (exit={result.returncode}, {elapsed:.1f}s): {result.stderr}"
                 )
             return ReviewResult(
                 findings="",
@@ -1379,13 +1377,9 @@ class KeyboardMonitor(threading.Thread):
                         key = readchar.readkey()
                         if key == readchar.key.ESCAPE:
                             if self.handler.handle_esc():
-                                self.console.print(
-                                    "[bold yellow]Exiting at next step...[/]"
-                                )
+                                self.console.print("[bold yellow]Exiting at next step...[/]")
                             else:
-                                self.console.print(
-                                    "[bold yellow]ESC pressed. Press ESC again within 2s to exit...[/]"
-                                )
+                                self.console.print("[bold yellow]ESC pressed. Press ESC again within 2s to exit...[/]")
                 else:
                     # Not a TTY, just sleep
                     time.sleep(0.1)
@@ -1429,9 +1423,7 @@ class ConsoleOutput:
         prefix = self._cycle_prefix()
         # Render as Markdown for better formatting of code blocks, lists, etc.
         md = Markdown(content, code_theme="monokai")
-        self.console.print(
-            Panel(md, title=f"{prefix}Claude Response", border_style=self.colors.claude_response)
-        )
+        self.console.print(Panel(md, title=f"{prefix}Claude Response", border_style=self.colors.claude_response))
 
     def codex_prompt(self, prompt: str) -> None:
         """Print Codex prompt in a panel."""
@@ -1445,10 +1437,7 @@ class ConsoleOutput:
         prefix = self._cycle_prefix()
         # Render as Markdown for better formatting
         md = Markdown(findings, code_theme="monokai")
-        self.console.print(
-            Panel(md, title=f"{prefix}Codex Findings", border_style=self.colors.codex_prompt)
-        )
-
+        self.console.print(Panel(md, title=f"{prefix}Codex Findings", border_style=self.colors.codex_prompt))
 
     def codex_thinking(self, content: str) -> None:
         """Print Codex thinking/reasoning traces with Rule separator."""
@@ -1457,9 +1446,7 @@ class ConsoleOutput:
         self.console.print(Rule(f"{prefix}Codex Thinking", style=self.colors.codex_prompt))
         # Content panel with Markdown
         md = Markdown(content, code_theme="monokai")
-        self.console.print(
-            Panel(md, title=f"{prefix}Reasoning & Execution", border_style=self.colors.codex_prompt)
-        )
+        self.console.print(Panel(md, title=f"{prefix}Reasoning & Execution", border_style=self.colors.codex_prompt))
 
     def codex_review_findings(self, content: str) -> None:
         """Print final Codex review findings with Rule separator."""
@@ -1468,9 +1455,7 @@ class ConsoleOutput:
         self.console.print(Rule(f"{prefix}Review Findings", style=self.colors.success))
         # Content panel with Markdown
         md = Markdown(content, code_theme="monokai")
-        self.console.print(
-            Panel(md, title=f"{prefix}Full Review Comments", border_style=self.colors.success)
-        )
+        self.console.print(Panel(md, title=f"{prefix}Full Review Comments", border_style=self.colors.success))
 
     def command(self, cmd: str) -> None:
         """Print command being executed."""
@@ -1498,36 +1483,28 @@ class ConsoleOutput:
         """Print prompt being sent to planner with Markdown formatting."""
         prefix = self._cycle_prefix()
         md = Markdown(prompt, code_theme="monokai")
-        self.console.print(
-            Panel(md, title=f"{prefix}{planner_name} Prompt",
-                  border_style=self.colors.codex_command)
-        )
+        self.console.print(Panel(md, title=f"{prefix}{planner_name} Prompt", border_style=self.colors.codex_command))
 
     def planner_response(self, content: str, planner_name: str = "Planner") -> None:
         """Print planner's response with Markdown formatting."""
         prefix = self._cycle_prefix()
         md = Markdown(content, code_theme="monokai")
         self.console.print(
-            Panel(md, title=f"{prefix}{planner_name} Response",
-                  border_style=self.colors.claude_response)
+            Panel(md, title=f"{prefix}{planner_name} Response", border_style=self.colors.claude_response)
         )
 
     def reviewer_prompt(self, prompt: str, reviewer_name: str = "Reviewer") -> None:
         """Print prompt being sent to reviewer."""
         prefix = self._cycle_prefix()
         self.console.print(
-            Panel(rich_escape(prompt), title=f"{prefix}{reviewer_name} Prompt",
-                  border_style=self.colors.codex_prompt)
+            Panel(rich_escape(prompt), title=f"{prefix}{reviewer_name} Prompt", border_style=self.colors.codex_prompt)
         )
 
     def reviewer_findings(self, findings: str, reviewer_name: str = "Reviewer") -> None:
         """Print reviewer findings with Markdown formatting."""
         prefix = self._cycle_prefix()
         md = Markdown(findings, code_theme="monokai")
-        self.console.print(
-            Panel(md, title=f"{prefix}{reviewer_name} Findings",
-                  border_style=self.colors.success)
-        )
+        self.console.print(Panel(md, title=f"{prefix}{reviewer_name} Findings", border_style=self.colors.success))
 
 
 # === Orchestrator ===
@@ -1585,9 +1562,7 @@ class Orchestrator:
 
     def _start_keyboard_monitor(self) -> None:
         """Start the background keyboard monitor thread."""
-        self.keyboard_monitor = KeyboardMonitor(
-            self.escape_handler, self.console.console
-        )
+        self.keyboard_monitor = KeyboardMonitor(self.escape_handler, self.console.console)
         self.keyboard_monitor.start()
         if logger:
             logger.debug("Keyboard monitor started")
@@ -1640,8 +1615,7 @@ Respond with ONLY the optimized prompt text. No explanations, no markdown fencin
             logger.info("=" * 60)
             logger.info("Plan-review loop started")
             logger.info(
-                f"Config: loop_count={self.config.loop_count}, "
-                f"working_dir={working_dir}, output={output_path_abs}"
+                f"Config: loop_count={self.config.loop_count}, working_dir={working_dir}, output={output_path_abs}"
             )
 
         Path(self.config.output.temp_directory).mkdir(parents=True, exist_ok=True)
@@ -1695,9 +1669,7 @@ Respond with ONLY the optimized prompt text. No explanations, no markdown fencin
                 self.console.stage(self.reviewer.name)
 
                 # Format and show the review prompt with Rule separator
-                review_prompt = self.config.prompts.reviewer_prompt.format(
-                    plan_path=str(self.state.plan_path)
-                )
+                review_prompt = self.config.prompts.reviewer_prompt.format(plan_path=str(self.state.plan_path))
                 if logger:
                     logger.debug(f"{cycle} Displaying review prompt ({len(review_prompt)} chars)")
                 self.console.reviewer_prompt(review_prompt, self.reviewer.name)
@@ -1771,9 +1743,7 @@ Respond with ONLY the optimized prompt text. No explanations, no markdown fencin
 
                 # CRITICAL (v2.6): Inject plan content for stateless planners
                 plan_content_for_stateless = ""
-                planner_has_session = (
-                    hasattr(self.planner, 'session_id') and self.planner.session_id is not None
-                )
+                planner_has_session = hasattr(self.planner, "session_id") and self.planner.session_id is not None
                 if not planner_has_session:
                     try:
                         plan_content_for_stateless = self.state.plan_path.read_text(encoding="utf-8")
@@ -1810,11 +1780,13 @@ Respond with ONLY the optimized prompt text. No explanations, no markdown fencin
                 self.console.stage("Optimized Prompt Suggestion")
                 optimized_prompt = self._generate_optimized_prompt()
                 if optimized_prompt:
-                    self.console.console.print(Panel(
-                        optimized_prompt,
-                        title="Proposed Optimized Prompt (copy to config if desired)",
-                        border_style="bold magenta"
-                    ))
+                    self.console.console.print(
+                        Panel(
+                            optimized_prompt,
+                            title="Proposed Optimized Prompt (copy to config if desired)",
+                            border_style="bold magenta",
+                        )
+                    )
                     if logger:
                         logger.info(f"Optimized prompt generated ({len(optimized_prompt)} chars)")
                         logger.info(f"Optimized prompt:\n{optimized_prompt}")
@@ -1914,9 +1886,7 @@ def main(
     # Apply touch-up if provided
     if touch_up:
         touch_up_mode = True
-        config.request.description = TOUCH_UP_PREFIX.format(
-            touch_up_text=touch_up
-        ) + original_description
+        config.request.description = TOUCH_UP_PREFIX.format(touch_up_text=touch_up) + original_description
         logger.info(f"Touch-up mode: prepended addendum ({len(touch_up)} chars)")
 
     # Apply loop override if provided (with validation)

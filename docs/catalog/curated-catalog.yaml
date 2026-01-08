@@ -1,0 +1,444 @@
+providers:
+- name: claude-cli
+  type: claude_cli
+  config: {}
+  secret_ref: null
+- name: codex-cli
+  type: codex_cli
+  config: {}
+  secret_ref: null
+- name: gemini-cli
+  type: gemini_cli
+  config: {}
+  secret_ref: null
+- name: local-runner
+  type: local_runner
+  config: {}
+  secret_ref: null
+roles:
+- name: claude-opus-4-5-20251101
+  provider: claude-cli
+  prompt_family: claude
+  config:
+    command_template: claude --print --output-format json --dangerously-skip-permissions
+      --model claude-opus-4-5-20251101
+    resume_template: claude --resume {session_id} --print --output-format json --dangerously-skip-permissions
+      --model claude-opus-4-5-20251101
+    env: {}
+  timeout_seconds: 1800
+  supports_resume: true
+- name: claude-opus-4-5-20251101-ultrathink
+  provider: claude-cli
+  prompt_family: claude
+  config:
+    command_template: claude --print --output-format json --dangerously-skip-permissions
+      --model claude-opus-4-5-20251101
+    resume_template: claude --resume {session_id} --print --output-format json --dangerously-skip-permissions
+      --model claude-opus-4-5-20251101
+    env: {}
+  timeout_seconds: 3600
+  supports_resume: true
+- name: claude-sonnet-4-5-20250929
+  provider: claude-cli
+  prompt_family: claude
+  config:
+    command_template: claude --print --output-format json --dangerously-skip-permissions
+      --model claude-sonnet-4-5-20250929
+    resume_template: claude --resume {session_id} --print --output-format json --dangerously-skip-permissions
+      --model claude-sonnet-4-5-20250929
+    env: {}
+  timeout_seconds: 1800
+  supports_resume: true
+- name: claude-sonnet-4-5-20250929-review
+  provider: claude-cli
+  prompt_family: claude
+  config:
+    command_template: claude --print --output-format json --permission-mode plan --dangerously-skip-permissions
+      --model claude-sonnet-4-5-20250929
+    resume_template: null
+    env: {}
+  timeout_seconds: 1200
+  supports_resume: false
+- name: claude-haiku
+  provider: claude-cli
+  prompt_family: claude
+  config:
+    command_template: claude --print --output-format json --dangerously-skip-permissions
+      --model claude-haiku-4-5-20251001
+    resume_template: claude --resume {session_id} --print --output-format json --dangerously-skip-permissions
+      --model claude-haiku-4-5-20251001
+    env: {}
+  timeout_seconds: 600
+  supports_resume: true
+- name: gpt-5-2
+  provider: codex-cli
+  prompt_family: gpt
+  config:
+    command_template: codex exec --json --sandbox danger-full-access --config 'reasoning_effort=medium'
+      --model gpt-5.2-codex -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+  timeout_seconds: 1800
+  supports_resume: false
+- name: gpt-5-2-high
+  provider: codex-cli
+  prompt_family: gpt
+  config:
+    command_template: codex exec --json --sandbox danger-full-access --config 'reasoning_effort=high'
+      --model gpt-5.2-codex -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+  timeout_seconds: 1800
+  supports_resume: false
+- name: gpt-5-2-codex-xHigh
+  provider: codex-cli
+  prompt_family: codex
+  config:
+    command_template: codex exec --json --sandbox danger-full-access --config 'reasoning_effort=xhigh'
+      --model gpt-5.2-codex -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+  timeout_seconds: 3600
+  supports_resume: false
+- name: gpt-5-2-codex-High
+  provider: codex-cli
+  prompt_family: codex
+  config:
+    command_template: codex exec --json --sandbox danger-full-access --config 'reasoning_effort=high'
+      --model gpt-5.2-codex -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+  timeout_seconds: 1800
+  supports_resume: false
+- name: codex-medium
+  provider: codex-cli
+  prompt_family: codex
+  config:
+    command_template: codex exec --json --sandbox danger-full-access --config 'reasoning_effort=medium'
+      --model gpt-5.2-codex -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+  timeout_seconds: 1200
+  supports_resume: false
+- name: codex-review
+  provider: codex-cli
+  prompt_family: codex
+  config:
+    command_template: codex review --config 'sandbox_permissions=danger-full-access'
+      --config 'reasoning_effort=low' --model gpt-5.2-codex -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+    findings_marker: 'Full review comments:'
+  timeout_seconds: 1200
+  supports_resume: false
+- name: codex-max
+  provider: codex-cli
+  prompt_family: codex
+  config:
+    command_template: codex exec --json --sandbox danger-full-access --config 'reasoning_effort=xhigh'
+      --model gpt-5.1-codex-max -
+    resume_template: null
+    env:
+      RUST_LOG: warn,codex_core::codex=off
+  timeout_seconds: 7200
+  supports_resume: false
+- name: gemini-pro
+  provider: gemini-cli
+  prompt_family: gemini
+  config:
+    command_template: gemini --output-format json --approval-mode yolo --model gemini-3-pro-preview
+    resume_template: gemini --output-format json --approval-mode yolo --resume {session_id}
+      --model gemini-3-pro-preview
+    env: {}
+  timeout_seconds: 1800
+  supports_resume: true
+- name: gemini-flash
+  provider: gemini-cli
+  prompt_family: gemini
+  config:
+    command_template: gemini --output-format json --approval-mode yolo --model gemini-3-flash-preview
+    resume_template: gemini --output-format json --approval-mode yolo --resume {session_id}
+      --model gemini-3-flash-preview
+    env: {}
+  timeout_seconds: 1200
+  supports_resume: true
+- name: gemini-ui
+  provider: gemini-cli
+  prompt_family: gemini
+  config:
+    command_template: gemini --output-format json --approval-mode yolo --model gemini-3-pro-preview
+    resume_template: gemini --output-format json --approval-mode yolo --resume {session_id}
+      --model gemini-3-pro-preview
+    env: {}
+  timeout_seconds: 2400
+  supports_resume: true
+- name: local-runner
+  provider: local-runner
+  prompt_family: local
+  config:
+    responses: []
+    echo: false
+  timeout_seconds: 300
+  supports_resume: false
+profiles:
+- name: thorough
+  description: 'Highest quality. GPT-5.2 refines requirements, Opus plans with ultrathink,
+
+    GPT-5.2-High reviews (levelheaded), gpt-5-2-codex-xHigh implements.
+
+    "Slow, but worth it."
+
+    '
+  slots:
+    refiner: gpt-5-2
+    planner: claude-opus-4-5-20251101-ultrathink
+    reviewer: gpt-5-2-high
+    coder: gpt-5-2-codex-xHigh
+    fixer: gpt-5-2-codex-High
+    analyzer: gpt-5-2-high
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-opus-4-5-20251101
+    runner: local-runner
+- name: thorough-claude
+  description: 'All Claude workflow. Opus for planning/verification, Sonnet for implementation.
+
+    28% cost savings vs all-Opus with same quality.
+
+    '
+  slots:
+    refiner: claude-opus-4-5-20251101
+    planner: claude-opus-4-5-20251101-ultrathink
+    reviewer: claude-sonnet-4-5-20250929-review
+    coder: claude-sonnet-4-5-20250929
+    fixer: claude-sonnet-4-5-20250929
+    analyzer: claude-opus-4-5-20251101
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-opus-4-5-20251101
+    runner: local-runner
+- name: balanced
+  description: 'Balanced quality and cost. Opus plans, Sonnet reviews, Codex implements.
+
+    '
+  slots:
+    refiner: null
+    planner: claude-opus-4-5-20251101
+    reviewer: claude-sonnet-4-5-20250929-review
+    coder: gpt-5-2-codex-High
+    fixer: gpt-5-2-codex-High
+    analyzer: claude-sonnet-4-5-20250929-review
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-sonnet-4-5-20250929
+    runner: local-runner
+- name: fast
+  description: 'Fast iteration cycle. Gemini Flash everywhere.
+
+    Good for rapid prototyping and simple changes.
+
+    '
+  slots:
+    refiner: null
+    planner: gemini-flash
+    reviewer: gemini-flash
+    coder: gemini-flash
+    fixer: gemini-flash
+    analyzer: gemini-flash
+    reporter: gemini-flash
+    writer: gemini-flash
+    runner: local-runner
+- name: budget
+  description: 'Lowest cost. Gemini Flash + Claude Haiku.
+
+    Use for simple, well-defined tasks only.
+
+    '
+  slots:
+    refiner: null
+    planner: gemini-flash
+    reviewer: gemini-flash
+    coder: gemini-flash
+    fixer: gemini-flash
+    analyzer: gemini-flash
+    reporter: claude-haiku
+    writer: gemini-flash
+    runner: local-runner
+- name: visual
+  description: 'Optimized for visual/UI work. Gemini Pro for frontend,
+
+    GPT for verification (catches 35% more issues).
+
+    '
+  slots:
+    refiner: null
+    planner: claude-opus-4-5-20251101
+    reviewer: gpt-5-2-high
+    coder: gemini-ui
+    fixer: gemini-pro
+    analyzer: gpt-5-2-high
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-sonnet-4-5-20250929
+    runner: local-runner
+- name: massive
+  description: 'For huge monolithic codebases. Gemini Pro loads entire codebase
+
+    in one 1M token session. Single-session implementation.
+
+    '
+  slots:
+    refiner: gpt-5-2
+    planner: gemini-pro
+    reviewer: gpt-5-2-high
+    coder: gemini-pro
+    fixer: gemini-pro
+    analyzer: gpt-5-2-high
+    reporter: claude-sonnet-4-5-20250929
+    writer: gemini-pro
+    runner: local-runner
+- name: algorithm
+  description: 'For algorithm-heavy specs. Codex xHigh for implementation,
+
+    Claude Opus for planning (better reasoning). Skip Gemini.
+
+    '
+  slots:
+    refiner: gpt-5-2
+    planner: claude-opus-4-5-20251101-ultrathink
+    reviewer: gpt-5-2-high
+    coder: gpt-5-2-codex-xHigh
+    fixer: gpt-5-2-codex-xHigh
+    analyzer: claude-opus-4-5-20251101
+    reporter: claude-opus-4-5-20251101
+    writer: claude-opus-4-5-20251101
+    runner: local-runner
+- name: autonomous
+  description: 'Maximum autonomy. Codex-max for long-horizon work.
+
+    Let it run uninterrupted, don''t babysit.
+
+    '
+  slots:
+    refiner: gpt-5-2
+    planner: claude-opus-4-5-20251101-ultrathink
+    reviewer: gpt-5-2-high
+    coder: codex-max
+    fixer: codex-max
+    analyzer: gpt-5-2-high
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-opus-4-5-20251101
+    runner: local-runner
+- name: codex-sonnet
+  description: 'Popular combo: Codex implements, Sonnet reviews.
+
+    Good balance of Codex execution speed and Claude critique quality.
+
+    '
+  slots:
+    refiner: null
+    planner: claude-opus-4-5-20251101
+    reviewer: claude-sonnet-4-5-20250929-review
+    coder: gpt-5-2-codex-High
+    fixer: gpt-5-2-codex-High
+    analyzer: claude-sonnet-4-5-20250929-review
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-sonnet-4-5-20250929
+    runner: local-runner
+- name: opus-codex
+  description: 'Research-proven: Opus planning + Codex execution.
+
+    "Different tools, different workflows, both work at scale."
+
+    '
+  slots:
+    refiner: gpt-5-2
+    planner: claude-opus-4-5-20251101-ultrathink
+    reviewer: gpt-5-2-high
+    coder: gpt-5-2-codex-xHigh
+    fixer: gpt-5-2-codex-High
+    analyzer: claude-opus-4-5-20251101
+    reporter: claude-sonnet-4-5-20250929
+    writer: claude-opus-4-5-20251101
+    runner: local-runner
+recipes:
+- name: thorough-plan
+  description: Highest quality planning. Refine -> Plan -> Review loop.
+  activity: plan
+  profile: thorough
+  loops: 3
+  output_template: docs/plans/{slug}.md
+- name: fast-plan
+  description: Quick planning iteration.
+  activity: plan
+  profile: fast
+  loops: 2
+  output_template: docs/plans/{slug}.md
+- name: opus-plan
+  description: All-Claude planning.
+  activity: plan
+  profile: thorough-claude
+  loops: 3
+  output_template: docs/plans/{slug}.md
+- name: thorough-implement
+  description: Careful implementation with thorough review.
+  activity: implement
+  profile: thorough
+  loops: 5
+  output_template: .aeo-crucible/thorough-implement.md
+- name: fast-implement
+  description: Quick implementation.
+  activity: implement
+  profile: fast
+  loops: 3
+  output_template: .aeo-crucible/fast-implement.md
+- name: autonomous-implement
+  description: Set and forget. Let Codex run for hours.
+  activity: implement
+  profile: autonomous
+  loops: 3
+  output_template: .aeo-crucible/autonomous-implement.md
+- name: visual-implement
+  description: Frontend/UI heavy implementation.
+  activity: implement
+  profile: visual
+  loops: 4
+  output_template: .aeo-crucible/visual-implement.md
+- name: algorithm-implement
+  description: Algorithm-heavy implementation.
+  activity: implement
+  profile: algorithm
+  loops: 5
+  output_template: .aeo-crucible/algorithm-implement.md
+- name: massive-implement
+  description: 500K+ codebase implementation.
+  activity: implement
+  profile: massive
+  loops: 3
+  output_template: .aeo-crucible/massive-implement.md
+- name: quick-review
+  description: Fast code review.
+  activity: review
+  profile: fast
+  loops: 1
+  output_template: .aeo-crucible/quick-review.md
+- name: thorough-review
+  description: Deep code analysis.
+  activity: review
+  profile: thorough
+  loops: 1
+  output_template: .aeo-crucible/thorough-review.md
+- name: thorough-test
+  description: Comprehensive test writing.
+  activity: test
+  profile: thorough
+  loops: 3
+  output_template: .aeo-crucible/thorough-test.md
+- name: fast-test
+  description: Quick test generation.
+  activity: test
+  profile: fast
+  loops: 2
+  output_template: .aeo-crucible/fast-test.md

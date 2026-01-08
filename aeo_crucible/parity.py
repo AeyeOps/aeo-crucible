@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Callable
 
 
 def run_legacy(config_path: Path, cwd: Path) -> int:

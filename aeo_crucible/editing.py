@@ -7,9 +7,11 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from aeo_crucible.db import json_dumps
 
@@ -44,7 +46,7 @@ def redact_payload(payload: Any, key: str | None = None) -> Any:
     return payload
 
 
-def summarize_diff(before: dict | None, after: dict | None) -> str | None:
+def summarize_diff(before: dict[str, Any] | None, after: dict[str, Any] | None) -> str | None:
     if before is None and after is None:
         return None
     if before is None:
@@ -71,11 +73,11 @@ def summarize_diff(before: dict | None, after: dict | None) -> str | None:
 def edit_entity(
     *,
     name: str,
-    initial: dict,
-    before_payload: dict | None = None,
-    validate: Callable[[dict], None],
-    commit: Callable[[dict], None],
-    audit: Callable[[str | None, str | None, str | None, dict | None, str], None],
+    initial: dict[str, Any],
+    before_payload: dict[str, Any] | None = None,
+    validate: Callable[[dict[str, Any]], None],
+    commit: Callable[[dict[str, Any]], None],
+    audit: Callable[[str | None, str | None, str | None, dict[str, Any] | None, str], None],
 ) -> bool:
     editor = os.environ.get("EDITOR")
     if not editor:
@@ -114,8 +116,8 @@ def edit_entity(
     return True
 
 
-def build_audit_context(metadata: dict | None = None) -> dict:
-    argv = list(os.sys.argv)
+def build_audit_context(metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+    argv = list(sys.argv)
     return {
         "actor_user": getpass.getuser() or os.environ.get("USER"),
         "actor_host": socket.gethostname(),

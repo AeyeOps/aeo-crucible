@@ -14,29 +14,28 @@ from jsonschema import ValidationError as JsonSchemaError
 from jsonschema import validate as jsonschema_validate
 
 from aeo_crucible.command_runner import CommandRunner
-from aeo_crucible.env import load_env_file
 from aeo_crucible.db import ensure_db
+from aeo_crucible.env import load_env_file
 from aeo_crucible.http_provider import HttpInvocation, OpenAIHttpProvider
 from aeo_crucible.logging_utils import LogContext, get_logger, log_error, log_info
 from aeo_crucible.models import ProfileRecord, PromptRecord, ProviderRecord, RecipeRecord, RolePresetRecord
 from aeo_crucible.providers import ClaudeCliProvider, CodexCliProvider, GeminiCliProvider, LocalRunnerProvider
+from aeo_crucible.providers.base import ProviderResult
 from aeo_crucible.providers.claude import ClaudeCliConfig
 from aeo_crucible.providers.codex import CodexCliConfig
 from aeo_crucible.providers.gemini import GeminiCliConfig
 from aeo_crucible.providers.local_runner import LocalRunnerConfig
-from aeo_crucible.providers.base import ProviderResult
 from aeo_crucible.schemas import (
     CapabilityPolicy,
     CliRoleConfig,
-    OpenAIRoleConfig,
     OpenAIHttpProviderConfig,
+    OpenAIRoleConfig,
     ParamPolicy,
     ProviderConfig,
     ProviderType,
     RolePresetConfig,
 )
 from aeo_crucible.unit_of_work import UnitOfWork
-
 
 TOUCH_UP_PREFIX = """=== TOUCH-UP ADDENDUM ===\nThe user has requested the following additions/changes to a plan already in progress:\n\n{touch_up_text}\n\nIncorporate these requirements into the existing plan document at the most appropriate locations.\nPreserve existing content where it doesn't conflict with these new requirements.\n=== END ADDENDUM ===\n\nOriginal planning request:\n"""
 
@@ -112,7 +111,13 @@ class RunContext:
             ProviderType.LOCAL_RUNNER.value,
             ProviderType.OPENAI_HTTP.value,
         }
-        if self.output_path and slot.slot_name == "planner" and result.success and result.output and should_write_output:
+        if (
+            self.output_path
+            and slot.slot_name == "planner"
+            and result.success
+            and result.output
+            and should_write_output
+        ):
             self.output_path.parent.mkdir(parents=True, exist_ok=True)
             self.output_path.write_text(result.output, encoding="utf-8")
         return StepResult(
@@ -179,7 +184,9 @@ class RunContext:
 class Step:
     name: str
 
-    def run(self, ctx: RunContext, loop_number: int, images: list[str] | None) -> StepResult:  # pragma: no cover - interface
+    def run(
+        self, ctx: RunContext, loop_number: int, images: list[str] | None
+    ) -> StepResult:  # pragma: no cover - interface
         raise NotImplementedError
 
 
@@ -224,10 +231,7 @@ class ActivityEngine:
                 cwd = cwd_override
             elif recipe.default_cwd:
                 cwd = Path(recipe.default_cwd).expanduser()
-                if not cwd.is_absolute():
-                    cwd = (Path.cwd() / cwd).resolve()
-                else:
-                    cwd = cwd.resolve()
+                cwd = (Path.cwd() / cwd).resolve() if not cwd.is_absolute() else cwd.resolve()
             else:
                 cwd = Path.cwd()
             if not cwd.exists():
@@ -244,10 +248,7 @@ class ActivityEngine:
                 loops_configured=loops_configured,
             )
             db_path = Path(self._db_path).expanduser()
-            if not db_path.is_absolute():
-                db_path = (Path.cwd() / db_path).resolve()
-            else:
-                db_path = db_path.resolve()
+            db_path = (Path.cwd() / db_path).resolve() if not db_path.is_absolute() else db_path.resolve()
             artifact_dir = db_path.parent / "runs" / str(run_id)
             artifact_dir.mkdir(parents=True, exist_ok=True)
             uow.runs.update_artifact_dir(run_id, str(artifact_dir))
@@ -515,9 +516,12 @@ class PlannerRefineStep(Step):
     def run(self, ctx: RunContext, loop_number: int, images: list[str] | None) -> StepResult:
         slot = ctx.slot_runtimes[self.name]
         current_plan = ""
-        if not slot.role.supports_resume or not ctx.session_by_slot.get(self.name):
-            if ctx.plan_path and ctx.plan_path.exists():
-                current_plan = ctx.plan_path.read_text(encoding="utf-8")
+        if (
+            (not slot.role.supports_resume or not ctx.session_by_slot.get(self.name))
+            and ctx.plan_path
+            and ctx.plan_path.exists()
+        ):
+            current_plan = ctx.plan_path.read_text(encoding="utf-8")
         template = ctx.resolve_prompt("plan", "planner", "continue", slot)
         prompt = template.template.format(
             reviewer_findings=ctx.findings,
@@ -596,7 +600,9 @@ def _build_messages(prompt: str, images: list[str] | None) -> list[dict[str, Any
     return [{"role": "user", "content": content}]
 
 
-def _prepare_structured_output(role_cfg: OpenAIRoleConfig, provider_cfg: OpenAIHttpProviderConfig) -> tuple[dict[str, Any] | None, str | None]:
+def _prepare_structured_output(
+    role_cfg: OpenAIRoleConfig, provider_cfg: OpenAIHttpProviderConfig
+) -> tuple[dict[str, Any] | None, str | None]:
     if role_cfg.structured_output is None:
         return None, None
     preferences = role_cfg.structured_output.mode_preference
@@ -605,9 +611,8 @@ def _prepare_structured_output(role_cfg: OpenAIRoleConfig, provider_cfg: OpenAIH
             return {"type": "json_schema", "json_schema": role_cfg.structured_output.schema_}, None
         if mode == "json_object" and provider_cfg.supports_json_object:
             return {"type": "json_object"}, None
-        if mode == "prompt_validate":
-            if role_cfg.capability_policy == CapabilityPolicy.ADAPT:
-                return None, "prompt_validate"
+        if mode == "prompt_validate" and role_cfg.capability_policy == CapabilityPolicy.ADAPT:
+            return None, "prompt_validate"
     if role_cfg.capability_policy == CapabilityPolicy.ADAPT:
         return None, "prompt_validate"
     raise ValueError("Structured output not supported by provider")
@@ -640,6 +645,8 @@ def _validate_or_repair_json(
     invocation: HttpInvocation,
     output: str,
 ) -> str:
+    if role_cfg.structured_output is None or role_cfg.structured_output.schema_ is None:
+        raise ValueError("Structured output schema is required for validation")
     last_error: str | None = None
     for attempt in range(3):
         try:

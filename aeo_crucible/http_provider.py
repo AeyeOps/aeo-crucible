@@ -6,7 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 import httpx
 
@@ -38,7 +38,7 @@ class OpenAIHttpProvider(ProviderBase):
     def icon(self) -> str:
         return ""
 
-    def run(self, prompt: str, **kwargs) -> ProviderResult:
+    def run(self, prompt: str, **kwargs: Any) -> ProviderResult:
         invocation = kwargs.get("invocation")
         if not isinstance(invocation, HttpInvocation):
             raise ValueError("invocation required")
@@ -162,7 +162,10 @@ class OpenAIHttpProvider(ProviderBase):
             return {"_flavor_not_supported": True, "error": response.text}
         if response.status_code >= 400:
             return {"success": False, "error": response.text, "raw": response.text}
-        return response.json()
+        payload = response.json()
+        if isinstance(payload, dict):
+            return payload
+        return {"success": False, "error": "Unexpected response shape", "raw": response.text}
 
     def _stream_request(self, client: httpx.Client, url: str, payload: dict[str, Any]) -> dict[str, Any]:
         with client.stream("POST", url, headers=self._headers(), json=payload) as response:
@@ -172,9 +175,10 @@ class OpenAIHttpProvider(ProviderBase):
                 response.text, self._config.fallback_error_patterns
             ):
                 return {"_flavor_not_supported": True, "error": response.text}
-            if response.status_code in self._config.stream_unsupported_statuses:
-                if self._matches_patterns(response.text, self._config.stream_unsupported_error_patterns):
-                    return {"_stream_not_supported": True, "error": response.text}
+            if response.status_code in self._config.stream_unsupported_statuses and self._matches_patterns(
+                response.text, self._config.stream_unsupported_error_patterns
+            ):
+                return {"_stream_not_supported": True, "error": response.text}
             if response.status_code >= 400:
                 return {"success": False, "error": response.text, "raw": response.text}
             content_type = response.headers.get("Content-Type", "")
@@ -185,7 +189,10 @@ class OpenAIHttpProvider(ProviderBase):
             # Server returned non-streaming payload despite stream request
             text = response.read().decode("utf-8", errors="ignore")
             try:
-                return json.loads(text)
+                payload = json.loads(text)
+                if isinstance(payload, dict):
+                    return payload
+                return {"success": False, "error": text, "raw": text}
             except json.JSONDecodeError:
                 return {"success": False, "error": text, "raw": text}
 
@@ -207,10 +214,7 @@ class OpenAIHttpProvider(ProviderBase):
                 line = line.decode("utf-8", errors="ignore")
             if not line:
                 continue
-            if line.startswith("data:"):
-                data = line[len("data:") :].strip()
-            else:
-                data = line.strip()
+            data = line[len("data:") :].strip() if line.startswith("data:") else line.strip()
             if data == "[DONE]":
                 break
             try:

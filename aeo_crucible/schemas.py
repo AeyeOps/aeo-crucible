@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ProviderType(str, Enum):
@@ -83,7 +83,7 @@ class ProviderConfig(BaseModel):
     secret_ref: str | None = None
 
     @model_validator(mode="after")
-    def _validate_by_type(self) -> "ProviderConfig":
+    def _validate_by_type(self) -> ProviderConfig:
         validate_secret_ref(self.secret_ref)
         if self.type in {ProviderType.CLAUDE_CLI, ProviderType.CODEX_CLI, ProviderType.GEMINI_CLI}:
             CliProviderConfig.model_validate(self.config)
@@ -102,11 +102,15 @@ class RoleRequirements(BaseModel):
     structured_output: bool = False
 
 
+def _default_mode_preference() -> list[Literal["schema", "json_object", "prompt_validate"]]:
+    return ["schema", "json_object", "prompt_validate"]
+
+
 class StructuredOutputConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     schema_: dict[str, Any] | None = Field(default=None, alias="schema")
     mode_preference: list[Literal["schema", "json_object", "prompt_validate"]] = Field(
-        default_factory=lambda: ["schema", "json_object", "prompt_validate"]
+        default_factory=_default_mode_preference
     )
 
 
@@ -139,7 +143,7 @@ class RolePresetConfig(BaseModel):
     config: dict[str, Any]
 
     @model_validator(mode="after")
-    def _validate_role_config(self) -> "RolePresetConfig":
+    def _validate_role_config(self) -> RolePresetConfig:
         if self.provider_type in {ProviderType.CLAUDE_CLI, ProviderType.CODEX_CLI, ProviderType.GEMINI_CLI}:
             CliRoleConfig.model_validate(self.config)
         elif self.provider_type == ProviderType.OPENAI_HTTP:

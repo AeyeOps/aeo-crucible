@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from aeo_crucible.providers.base import ProviderBase, ProviderResult
 
@@ -29,8 +28,10 @@ class LocalRunnerProvider(ProviderBase):
     def icon(self) -> str:
         return ""
 
-    def run(self, prompt: str, session_id: str | None = None, use_resume: bool = False) -> ProviderResult:
-        _ = session_id, use_resume
+    def run(
+        self, prompt: str, session_id: str | None = None, use_resume: bool = False, **kwargs: object
+    ) -> ProviderResult:
+        _ = session_id, use_resume, kwargs
         output = ""
         if self._config.responses:
             if self._index < len(self._config.responses):

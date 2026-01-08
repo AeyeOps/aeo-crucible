@@ -4,17 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
 
 from pydantic import ValidationError
 
-from aeo_crucible.models import (
-    ProfileRecord,
-    PromptRecord,
-    ProviderRecord,
-    RecipeRecord,
-    RolePresetRecord,
-)
+from aeo_crucible.models import ProviderRecord, RolePresetRecord
 from aeo_crucible.repositories import (
     ProfileRepo,
     ProfileSlotRepo,
@@ -24,7 +17,6 @@ from aeo_crucible.repositories import (
     RolePresetRepo,
 )
 from aeo_crucible.schemas import ProviderConfig, RolePresetConfig
-
 
 PROMPT_VARIABLES: dict[tuple[str, str, str], set[str]] = {
     ("plan", "planner", "initial"): {"requirement", "output_path"},
@@ -36,12 +28,6 @@ PROMPT_VARIABLES: dict[tuple[str, str, str], set[str]] = {
 
 def _extract_placeholders(template: str) -> set[str]:
     return set(re.findall(r"{([a-zA-Z0-9_]+)}", template))
-
-
-class ValidationErrorList(Exception):
-    def __init__(self, errors: list[str]) -> None:
-        super().__init__("Validation failed")
-        self.errors = errors
 
 
 def validate_all(
@@ -71,14 +57,14 @@ def validate_all(
     role_by_id: dict[int, RolePresetRecord] = {}
     for role in roles.list():
         role_by_id[role.id] = role
-        provider = provider_by_id.get(role.provider_id)
-        if provider is None:
+        role_provider = provider_by_id.get(role.provider_id)
+        if role_provider is None:
             errors.append(f"role_preset:{role.name} provider_id={role.provider_id} missing")
             continue
         try:
             RolePresetConfig.model_validate(
                 {
-                    "provider_type": provider.type,
+                    "provider_type": role_provider.type,
                     "config": json.loads(role.config_json or "{}"),
                 }
             )
@@ -106,8 +92,6 @@ def validate_all(
         vars_found = _extract_placeholders(prompt.template)
         missing = allowed - vars_found
         if missing:
-            errors.append(
-                f"prompt:{prompt.activity}/{prompt.slot_name}/{prompt.stage} missing vars {sorted(missing)}"
-            )
+            errors.append(f"prompt:{prompt.activity}/{prompt.slot_name}/{prompt.stage} missing vars {sorted(missing)}")
 
     return errors

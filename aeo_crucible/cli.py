@@ -1,5 +1,7 @@
 """CLI entry point for aeo-crucible."""
 
+# ruff: noqa: B008
+
 from __future__ import annotations
 
 import hashlib
@@ -9,11 +11,12 @@ from typing import Any
 
 import typer
 
+from aeo_crucible.catalog_import import import_catalog_path
 from aeo_crucible.db import default_db_path, ensure_db, json_dumps
 from aeo_crucible.editing import EditError, build_audit_context, edit_entity, redact_payload, summarize_diff
-from aeo_crucible.orchestrator import ActivityEngine, PlanReviewActivity, ReviewActivity
-from aeo_crucible.output import RunSummary, emit_summary, emit_validation
 from aeo_crucible.models import ProfileSlotRecord, PromptRecord
+from aeo_crucible.orchestrator import Activity, ActivityEngine, PlanReviewActivity, ReviewActivity
+from aeo_crucible.output import RunSummary, emit_summary, emit_validation
 from aeo_crucible.schemas import ProviderConfig, ProviderType, RolePresetConfig
 from aeo_crucible.unit_of_work import UnitOfWork
 from aeo_crucible.validation import validate_all
@@ -90,7 +93,9 @@ def init(ctx: typer.Context) -> None:
 
 
 @app.command("import-yaml")
-def import_yaml_cmd(ctx: typer.Context, path: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True)) -> None:
+def import_yaml_cmd(
+    ctx: typer.Context, path: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True)
+) -> None:
     """Import a YAML config artifact into the SQLite system of record."""
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -101,6 +106,34 @@ def import_yaml_cmd(ctx: typer.Context, path: Path = typer.Argument(..., exists=
     if result.warnings and not ctx.obj["quiet"] and not ctx.obj["json"]:
         for warning in result.warnings:
             typer.secho(f"Warning: {warning}", fg=typer.colors.YELLOW)
+
+
+@app.command("import")
+def import_catalog(
+    ctx: typer.Context,
+    path: Path = typer.Argument(..., exists=True, readable=True, dir_okay=True, file_okay=True),
+) -> None:
+    """Import curated catalog YAML files from a directory or file."""
+    conn = ensure_db(ctx.obj["db"])
+    with UnitOfWork(conn) as uow:
+        result = import_catalog_path(path, uow)
+    if ctx.obj["json"]:
+        payload = {
+            "ok": not result.errors,
+            "errors": result.errors,
+            "warnings": result.warnings,
+            "imported": result.imported,
+            "skipped": result.skipped,
+        }
+        typer.echo(json.dumps(payload, ensure_ascii=True))
+    else:
+        if result.warnings and not ctx.obj["quiet"]:
+            for warning in result.warnings:
+                typer.secho(f"Warning: {warning}", fg=typer.colors.YELLOW)
+        if not ctx.obj["quiet"]:
+            typer.echo(f"Imported: {result.imported} | Skipped: {result.skipped}")
+    if result.errors:
+        raise typer.Exit(code=3)
 
 
 @config_app.command("validate")
@@ -128,7 +161,9 @@ def plan(
     recipe: str | None = typer.Option(None, "--recipe", help="Recipe name to use."),
     loops: int | None = typer.Option(None, "--loops", "--loop-override", help="Override loop count for this run."),
     out: Path | None = typer.Option(None, "--out", help="Write primary output artifact to this path."),
-    touch_up: str | None = typer.Option(None, "--touch-up", help="Touch-up prompt text for incremental plan refinement."),
+    touch_up: str | None = typer.Option(
+        None, "--touch-up", help="Touch-up prompt text for incremental plan refinement."
+    ),
     stream: bool | None = typer.Option(None, "--stream/--no-stream", help="Enable or disable streaming."),
     image: list[str] | None = typer.Option(None, "--image", help="Optional image inputs (paths or URLs)."),
 ) -> None:
@@ -165,7 +200,7 @@ def plan(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=3)
+        raise typer.Exit(code=3) from exc
     except RuntimeError as exc:
         summary = RunSummary(
             ok=False,
@@ -181,7 +216,7 @@ def plan(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=4)
+        raise typer.Exit(code=4) from exc
     except Exception as exc:  # pragma: no cover - defensive
         summary = RunSummary(
             ok=False,
@@ -197,7 +232,7 @@ def plan(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=5)
+        raise typer.Exit(code=5) from exc
 
     summary = RunSummary(
         ok=True,
@@ -257,7 +292,7 @@ def review(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=3)
+        raise typer.Exit(code=3) from exc
     except RuntimeError as exc:
         summary = RunSummary(
             ok=False,
@@ -273,7 +308,7 @@ def review(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=4)
+        raise typer.Exit(code=4) from exc
     except Exception as exc:  # pragma: no cover - defensive
         summary = RunSummary(
             ok=False,
@@ -289,7 +324,7 @@ def review(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=5)
+        raise typer.Exit(code=5) from exc
 
     summary = RunSummary(
         ok=True,
@@ -327,6 +362,7 @@ def run(
 ) -> None:
     """Run an arbitrary activity/recipe combination."""
     engine = ActivityEngine(ctx.obj["db"], env_file=ctx.obj["env_file"])
+    activity_impl: Activity
     if activity == "plan":
         activity_impl = PlanReviewActivity()
         if input_text and input_file:
@@ -373,7 +409,7 @@ def run(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=3)
+        raise typer.Exit(code=3) from exc
     except RuntimeError as exc:
         summary = RunSummary(
             ok=False,
@@ -389,7 +425,7 @@ def run(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=4)
+        raise typer.Exit(code=4) from exc
     except Exception as exc:  # pragma: no cover - defensive
         summary = RunSummary(
             ok=False,
@@ -405,7 +441,7 @@ def run(
             warnings=[],
         )
         emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
-        raise typer.Exit(code=5)
+        raise typer.Exit(code=5) from exc
 
     summary = RunSummary(
         ok=True,
@@ -448,7 +484,7 @@ def _audit_entry(
     before: str | None,
     after: str | None,
     diff_summary: str | None,
-    metadata: dict | None,
+    metadata: dict[str, Any] | None,
     action: str,
     source: str | None = None,
 ) -> None:
@@ -515,7 +551,7 @@ def providers_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             "secret_ref": existing.secret_ref if existing else None,
         }
 
-        def validate(payload: dict) -> None:
+        def validate(payload: dict[str, Any]) -> None:
             if payload.get("name") != name:
                 raise ValueError("Name cannot be changed")
             ProviderConfig.model_validate(
@@ -526,7 +562,7 @@ def providers_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
                 }
             )
 
-        def commit(payload: dict) -> None:
+        def commit(payload: dict[str, Any]) -> None:
             uow.providers.upsert(
                 name=payload["name"],
                 provider_type=payload["type"],
@@ -547,7 +583,7 @@ def providers_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
-            raise typer.Exit(code=3)
+            raise typer.Exit(code=3) from exc
         if not changed:
             raise typer.Exit(code=0)
 
@@ -608,17 +644,15 @@ def roles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             "supports_resume": bool(existing.supports_resume) if existing else False,
         }
 
-        def validate(payload: dict) -> None:
+        def validate(payload: dict[str, Any]) -> None:
             if payload.get("name") != name:
                 raise ValueError("Name cannot be changed")
             provider = uow.providers.get_by_name(payload.get("provider", ""))
             if provider is None:
                 raise ValueError("Provider not found")
-            RolePresetConfig.model_validate(
-                {"provider_type": provider.type, "config": payload.get("config", {})}
-            )
+            RolePresetConfig.model_validate({"provider_type": provider.type, "config": payload.get("config", {})})
 
-        def commit(payload: dict) -> None:
+        def commit(payload: dict[str, Any]) -> None:
             provider = uow.providers.get_by_name(payload.get("provider", ""))
             if provider is None:
                 raise ValueError("Provider not found")
@@ -644,7 +678,7 @@ def roles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
-            raise typer.Exit(code=3)
+            raise typer.Exit(code=3) from exc
         if not changed:
             raise typer.Exit(code=0)
 
@@ -662,8 +696,7 @@ def profiles_list(ctx: typer.Context) -> None:
                     "name": profile.name,
                     "description": profile.description,
                     "slots": [
-                        {"slot_name": slot.slot_name, "role_preset": roles.get(slot.role_preset_id)}
-                        for slot in slots
+                        {"slot_name": slot.slot_name, "role_preset": roles.get(slot.role_preset_id)} for slot in slots
                     ],
                 }
             )
@@ -682,10 +715,7 @@ def profiles_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
         data = {
             "name": profile.name,
             "description": profile.description,
-            "slots": [
-                {"slot_name": slot.slot_name, "role_preset": roles.get(slot.role_preset_id)}
-                for slot in slots
-            ],
+            "slots": [{"slot_name": slot.slot_name, "role_preset": roles.get(slot.role_preset_id)} for slot in slots],
         }
     _emit(data, ctx.obj["json"], ctx.obj["quiet"])
 
@@ -701,19 +731,22 @@ def profiles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             "name": name,
             "description": existing.description if existing else None,
             "slots": [
-                {"slot_name": slot.slot_name, "role_preset": next((n for n, i in roles.items() if i == slot.role_preset_id), None)}
+                {
+                    "slot_name": slot.slot_name,
+                    "role_preset": next((n for n, i in roles.items() if i == slot.role_preset_id), None),
+                }
                 for slot in slots
             ],
         }
 
-        def validate(payload: dict) -> None:
+        def validate(payload: dict[str, Any]) -> None:
             if payload.get("name") != name:
                 raise ValueError("Name cannot be changed")
             for slot in payload.get("slots", []):
                 if slot.get("role_preset") not in roles:
                     raise ValueError(f"Role preset not found: {slot.get('role_preset')}")
 
-        def commit(payload: dict) -> None:
+        def commit(payload: dict[str, Any]) -> None:
             profile = uow.profiles.upsert(name=name, description=payload.get("description"))
             slot_records = []
             for slot in payload.get("slots", []):
@@ -736,7 +769,7 @@ def profiles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
-            raise typer.Exit(code=3)
+            raise typer.Exit(code=3) from exc
         if not changed:
             raise typer.Exit(code=0)
 
@@ -794,7 +827,7 @@ def recipes_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             "default_cwd": existing.default_cwd if existing else None,
         }
 
-        def validate(payload: dict) -> None:
+        def validate(payload: dict[str, Any]) -> None:
             if payload.get("name") != name:
                 raise ValueError("Name cannot be changed")
             if payload.get("profile") not in profiles:
@@ -803,7 +836,7 @@ def recipes_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             if loops < 1 or loops > 10:
                 raise ValueError("loops must be 1-10")
 
-        def commit(payload: dict) -> None:
+        def commit(payload: dict[str, Any]) -> None:
             profile_id = profiles[payload["profile"]]
             uow.recipes.upsert(
                 name=name,
@@ -827,7 +860,7 @@ def recipes_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
-            raise typer.Exit(code=3)
+            raise typer.Exit(code=3) from exc
         if not changed:
             raise typer.Exit(code=0)
 
@@ -950,7 +983,9 @@ def prompts_import(ctx: typer.Context, path: Path = typer.Argument(..., exists=T
             action = "create" if existing is None else "update"
             uow.audit_log.add(
                 entity_type="prompt",
-                entity_name=_prompt_entity_name(item["activity"], item["slot_name"], item["stage"], prompt_family, role_name),
+                entity_name=_prompt_entity_name(
+                    item["activity"], item["slot_name"], item["stage"], prompt_family, role_name
+                ),
                 action=action,
                 before_json=before_json,
                 after_json=after_json,
@@ -1033,7 +1068,7 @@ def prompts_edit(
             "template": prompt.template,
         }
 
-        def validate(payload: dict) -> None:
+        def validate(payload: dict[str, Any]) -> None:
             if payload.get("activity") != prompt.activity:
                 raise ValueError("activity cannot be changed")
             if payload.get("slot_name") != prompt.slot_name:
@@ -1041,7 +1076,7 @@ def prompts_edit(
             if payload.get("stage") != prompt.stage:
                 raise ValueError("stage cannot be changed")
 
-        def commit(payload: dict) -> None:
+        def commit(payload: dict[str, Any]) -> None:
             role_id = None
             if payload.get("role_preset"):
                 role_rec = uow.roles.get_by_name(payload["role_preset"])
@@ -1070,7 +1105,7 @@ def prompts_edit(
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
-            raise typer.Exit(code=3)
+            raise typer.Exit(code=3) from exc
         if not changed:
             raise typer.Exit(code=0)
 

@@ -6,11 +6,8 @@ import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Iterable
-
 from importlib import resources
-
+from pathlib import Path
 
 DEFAULT_DB_RELATIVE = Path(".config") / "aeo-crucible" / "aeo-crucible.db"
 
@@ -23,7 +20,7 @@ class Migration:
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat()  # noqa: UP017
 
 
 def default_db_path() -> Path:
@@ -43,8 +40,8 @@ def connect(db_path: Path) -> sqlite3.Connection:
 def _load_migrations() -> list[Migration]:
     migrations: list[Migration] = []
     migrations_dir = resources.files("aeo_crucible.migrations")
-    for entry in sorted(migrations_dir.iterdir()):
-        if entry.suffix != ".sql":
+    for entry in sorted(migrations_dir.iterdir(), key=lambda item: item.name):
+        if Path(entry.name).suffix != ".sql":
             continue
         name = entry.name
         version_str = name.split("_")[0]

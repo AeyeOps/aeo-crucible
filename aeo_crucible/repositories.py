@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from dataclasses import asdict
-from typing import Any, Iterable
+from typing import Any
 
 from aeo_crucible.db import json_dumps, utc_now
 from aeo_crucible.models import (
-    AuditLogRecord,
-    InteractionRecord,
     ProfileRecord,
     ProfileSlotRecord,
     PromptRecord,
@@ -21,8 +17,17 @@ from aeo_crucible.models import (
 )
 
 
-def _row_to_dataclass(row: sqlite3.Row, cls):
+def _row_to_dataclass[T](row: sqlite3.Row | None, cls: type[T]) -> T | None:
+    if row is None:
+        return None
     return cls(**dict(row))
+
+
+def _row_to_dataclass_required[T](row: sqlite3.Row, cls: type[T]) -> T:
+    record = _row_to_dataclass(row, cls)
+    if record is None:
+        raise RuntimeError("Expected row to be present")
+    return record
 
 
 class ProviderRepo:
@@ -31,7 +36,7 @@ class ProviderRepo:
 
     def list(self) -> list[ProviderRecord]:
         rows = self._conn.execute("SELECT * FROM providers ORDER BY name").fetchall()
-        return [_row_to_dataclass(row, ProviderRecord) for row in rows]
+        return [_row_to_dataclass_required(row, ProviderRecord) for row in rows]
 
     def get_by_name(self, name: str) -> ProviderRecord | None:
         row = self._conn.execute("SELECT * FROM providers WHERE name = ?", (name,)).fetchone()
@@ -61,7 +66,10 @@ class ProviderRepo:
                 """,
                 (name, provider_type, json_dumps(config), secret_ref, now, now),
             )
-        return self.get_by_name(name)  # type: ignore[return-value]
+        record = self.get_by_name(name)
+        if record is None:
+            raise RuntimeError(f"Provider upsert failed for {name}")
+        return record
 
 
 class RolePresetRepo:
@@ -70,7 +78,7 @@ class RolePresetRepo:
 
     def list(self) -> list[RolePresetRecord]:
         rows = self._conn.execute("SELECT * FROM role_presets ORDER BY name").fetchall()
-        return [_row_to_dataclass(row, RolePresetRecord) for row in rows]
+        return [_row_to_dataclass_required(row, RolePresetRecord) for row in rows]
 
     def get_by_name(self, name: str) -> RolePresetRecord | None:
         row = self._conn.execute("SELECT * FROM role_presets WHERE name = ?", (name,)).fetchone()
@@ -125,7 +133,10 @@ class RolePresetRepo:
                     now,
                 ),
             )
-        return self.get_by_name(name)  # type: ignore[return-value]
+        record = self.get_by_name(name)
+        if record is None:
+            raise RuntimeError(f"Role preset upsert failed for {name}")
+        return record
 
 
 class ProfileRepo:
@@ -134,7 +145,7 @@ class ProfileRepo:
 
     def list(self) -> list[ProfileRecord]:
         rows = self._conn.execute("SELECT * FROM profiles ORDER BY name").fetchall()
-        return [_row_to_dataclass(row, ProfileRecord) for row in rows]
+        return [_row_to_dataclass_required(row, ProfileRecord) for row in rows]
 
     def get_by_name(self, name: str) -> ProfileRecord | None:
         row = self._conn.execute("SELECT * FROM profiles WHERE name = ?", (name,)).fetchone()
@@ -157,7 +168,10 @@ class ProfileRepo:
                 "INSERT INTO profiles (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
                 (name, description, now, now),
             )
-        return self.get_by_name(name)  # type: ignore[return-value]
+        record = self.get_by_name(name)
+        if record is None:
+            raise RuntimeError(f"Profile upsert failed for {name}")
+        return record
 
 
 class ProfileSlotRepo:
@@ -169,7 +183,7 @@ class ProfileSlotRepo:
             "SELECT * FROM profile_slots WHERE profile_id = ? ORDER BY slot_name",
             (profile_id,),
         ).fetchall()
-        return [_row_to_dataclass(row, ProfileSlotRecord) for row in rows]
+        return [_row_to_dataclass_required(row, ProfileSlotRecord) for row in rows]
 
     def replace_slots(self, profile_id: int, slots: list[ProfileSlotRecord]) -> None:
         self._conn.execute("DELETE FROM profile_slots WHERE profile_id = ?", (profile_id,))
@@ -186,7 +200,7 @@ class RecipeRepo:
 
     def list(self) -> list[RecipeRecord]:
         rows = self._conn.execute("SELECT * FROM recipes ORDER BY name").fetchall()
-        return [_row_to_dataclass(row, RecipeRecord) for row in rows]
+        return [_row_to_dataclass_required(row, RecipeRecord) for row in rows]
 
     def get_by_name(self, name: str) -> RecipeRecord | None:
         row = self._conn.execute("SELECT * FROM recipes WHERE name = ?", (name,)).fetchone()
@@ -224,7 +238,10 @@ class RecipeRepo:
                 """,
                 (name, activity, profile_id, loops, output_template, default_cwd, now, now),
             )
-        return self.get_by_name(name)  # type: ignore[return-value]
+        record = self.get_by_name(name)
+        if record is None:
+            raise RuntimeError(f"Recipe upsert failed for {name}")
+        return record
 
 
 class PromptRepo:
@@ -232,14 +249,12 @@ class PromptRepo:
         self._conn = conn
 
     def list(self) -> list[PromptRecord]:
-        rows = self._conn.execute(
-            "SELECT * FROM prompts ORDER BY activity, slot_name, stage, id"
-        ).fetchall()
-        return [_row_to_dataclass(row, PromptRecord) for row in rows]
+        rows = self._conn.execute("SELECT * FROM prompts ORDER BY activity, slot_name, stage, id").fetchall()
+        return [_row_to_dataclass_required(row, PromptRecord) for row in rows]
 
     def get_by_id(self, prompt_id: int) -> PromptRecord | None:
         row = self._conn.execute("SELECT * FROM prompts WHERE id = ?", (prompt_id,)).fetchone()
-        return _row_to_dataclass(row, PromptRecord) if row else None
+        return _row_to_dataclass(row, PromptRecord)
 
     def find_by_key(
         self,
@@ -306,9 +321,14 @@ class PromptRepo:
                 """,
                 (activity, slot_name, stage, prompt_family, role_preset_id),
             ).fetchone()
-        return _row_to_dataclass(row, PromptRecord)  # type: ignore[arg-type]
+        record = _row_to_dataclass(row, PromptRecord)
+        if record is None:
+            raise RuntimeError("Prompt upsert failed")
+        return record
 
-    def resolve(self, activity: str, slot_name: str, stage: str, prompt_family: str | None, role_preset_id: int | None) -> PromptRecord | None:
+    def resolve(
+        self, activity: str, slot_name: str, stage: str, prompt_family: str | None, role_preset_id: int | None
+    ) -> PromptRecord | None:
         # Role-specific override
         if role_preset_id is not None:
             row = self._conn.execute(
@@ -340,7 +360,7 @@ class PromptRepo:
             """,
             (activity, slot_name, stage),
         ).fetchone()
-        return _row_to_dataclass(row, PromptRecord) if row else None
+        return _row_to_dataclass(row, PromptRecord)
 
 
 class RunRepo:
@@ -377,6 +397,8 @@ class RunRepo:
                 now,
             ),
         )
+        if cursor.lastrowid is None:
+            raise RuntimeError("Run insert failed")
         return int(cursor.lastrowid)
 
     def update_artifact_dir(self, run_id: int, artifact_dir: str) -> None:
@@ -441,6 +463,8 @@ class InteractionRepo:
                 now,
             ),
         )
+        if cursor.lastrowid is None:
+            raise RuntimeError("Interaction insert failed")
         return int(cursor.lastrowid)
 
 
@@ -509,4 +533,6 @@ class AuditLogRepo:
                 actor_host,
             ),
         )
+        if cursor.lastrowid is None:
+            raise RuntimeError("Audit log insert failed")
         return int(cursor.lastrowid)

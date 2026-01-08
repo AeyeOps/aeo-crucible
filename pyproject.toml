@@ -35,6 +35,9 @@ dev = [
     "ruff>=0.11",
     "mypy>=1.15",
     "pytype>=2024.10",
+    "pyinstaller>=6.0",
+    "types-PyYAML>=6.0.12.20240311",
+    "types-jsonschema>=4.21.0.20240205",
     "pre-commit>=3.0",
 ]
 
@@ -47,10 +50,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["aeo_crucible"]
-include = ["aeo_crucible/migrations/*.sql"]
+include = ["aeo_crucible/migrations/*.sql", "aeo_crucible/data/*.yaml"]
 
 [tool.hatch.build.targets.sdist]
-include = ["aeo_crucible/migrations/*.sql"]
+include = ["aeo_crucible/migrations/*.sql", "aeo_crucible/data/*.yaml"]
 
 [tool.ruff]
 line-length = 120

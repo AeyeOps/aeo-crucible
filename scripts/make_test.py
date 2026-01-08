@@ -6,7 +6,7 @@ import subprocess
 
 def main() -> int:
     print("=== Running tests ===")
-    result = subprocess.run(["uv", "run", "pytest"], check=False)
+    result = subprocess.run(["uv", "run", "--extra", "dev", "pytest"], check=False)
     return result.returncode
 
 
