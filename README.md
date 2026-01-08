@@ -11,6 +11,7 @@ Runs an iterative loop where one AI model creates a plan and another critiques i
 Work in progress. The source of truth for the planned CLI + SQLite-first architecture is:
 - `docs/prd/plan-review-loop-toolkit-prd.md`
 - `docs/prd/plan-review-loop-toolkit-prd-audit.md`
+- `docs/migration.md` (migration guide)
 
 ## Supported providers
 
@@ -29,7 +30,16 @@ uv sync
 ## Usage
 
 ```bash
-# See available commands (DB-first CLI; no runtime config files)
+# Initialize an empty DB (schema only)
+aeo-crucible init
+
+# Import legacy YAML into SQLite
+aeo-crucible import-yaml legacy/plan-review-loop.yaml
+
+# Run the plan loop
+aeo-crucible plan "Describe the work" --recipe plan-review-loop
+
+# See available commands
 aeo-crucible --help
 ```
 

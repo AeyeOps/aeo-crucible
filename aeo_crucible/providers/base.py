@@ -15,6 +15,8 @@ class ProviderResult:
     success: bool
     error_message: str | None = None
     exit_code: int = 0
+    session_id: str | None = None
+    tool_calls: list[dict] | None = None
 
 
 class ProviderBase(ABC):
