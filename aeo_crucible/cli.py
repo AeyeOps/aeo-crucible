@@ -10,7 +10,7 @@ from typing import Any
 import typer
 
 from aeo_crucible.db import default_db_path, ensure_db, json_dumps
-from aeo_crucible.editing import EditError, build_audit_context, edit_entity
+from aeo_crucible.editing import EditError, build_audit_context, edit_entity, redact_payload, summarize_diff
 from aeo_crucible.orchestrator import ActivityEngine, PlanReviewActivity, ReviewActivity
 from aeo_crucible.output import RunSummary, emit_summary, emit_validation
 from aeo_crucible.models import ProfileSlotRecord, PromptRecord
@@ -316,14 +316,31 @@ def run(
     recipe: str | None = typer.Option(None, "--recipe", help="Recipe name to use."),
     loops: int | None = typer.Option(None, "--loops", "--loop-override", help="Override loop count for this run."),
     out: Path | None = typer.Option(None, "--out", help="Write primary output artifact to this path."),
+    input_text: str | None = typer.Option(None, "--input-text", help="Input text for plan activity."),
+    input_file: Path | None = typer.Option(
+        None, "--input-file", exists=True, dir_okay=False, readable=True, help="Read plan input text from file."
+    ),
+    target: Path | None = typer.Option(
+        None, "--target", exists=True, dir_okay=True, readable=True, help="File or directory to review."
+    ),
     stream: bool | None = typer.Option(None, "--stream/--no-stream", help="Enable or disable streaming."),
 ) -> None:
     """Run an arbitrary activity/recipe combination."""
     engine = ActivityEngine(ctx.obj["db"], env_file=ctx.obj["env_file"])
     if activity == "plan":
         activity_impl = PlanReviewActivity()
+        if input_text and input_file:
+            raise typer.Exit(code=2)
+        if input_file is not None:
+            input_text = input_file.read_text(encoding="utf-8")
+        if not input_text:
+            raise typer.Exit(code=2)
+        input_path = None
     elif activity == "review":
         activity_impl = ReviewActivity()
+        if target is None or input_text or input_file:
+            raise typer.Exit(code=2)
+        input_path = target
     else:
         raise typer.Exit(code=2)
     if loops is not None and (loops < 1 or loops > 10):
@@ -332,12 +349,12 @@ def run(
         result = engine.run(
             activity=activity_impl,
             recipe_name=recipe,
-            input_text=None,
+            input_text=input_text,
             output_override=out,
             loops_override=loops,
             cwd_override=ctx.obj["cwd"],
             touch_up_text=None,
-            input_path=None,
+            input_path=input_path,
             images=None,
             stream_override=stream,
         )
@@ -425,14 +442,24 @@ def _emit(data: Any, json_mode: bool, quiet: bool) -> None:
 
 
 def _audit_entry(
-    uow: UnitOfWork, entity_type: str, entity_name: str, before: str | None, after: str | None, source: str | None = None
+    uow: UnitOfWork,
+    entity_type: str,
+    entity_name: str,
+    before: str | None,
+    after: str | None,
+    diff_summary: str | None,
+    metadata: dict | None,
+    action: str,
+    source: str | None = None,
 ) -> None:
-    context = build_audit_context()
+    context = build_audit_context(metadata=metadata)
     uow.audit_log.add(
         entity_type=entity_type,
         entity_name=entity_name,
+        action=action,
         before_json=before,
         after_json=after,
+        diff_summary=diff_summary,
         source=source,
         **context,
     )
@@ -511,9 +538,12 @@ def providers_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             changed = edit_entity(
                 name=name,
                 initial=initial,
+                before_payload=initial if existing else None,
                 validate=validate,
                 commit=commit,
-                audit=lambda before, after: _audit_entry(uow, "provider", name, before, after),
+                audit=lambda before, after, diff, metadata, action: _audit_entry(
+                    uow, "provider", name, before, after, diff, metadata, action
+                ),
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
@@ -605,9 +635,12 @@ def roles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             changed = edit_entity(
                 name=name,
                 initial=initial,
+                before_payload=initial if existing else None,
                 validate=validate,
                 commit=commit,
-                audit=lambda before, after: _audit_entry(uow, "role_preset", name, before, after),
+                audit=lambda before, after, diff, metadata, action: _audit_entry(
+                    uow, "role_preset", name, before, after, diff, metadata, action
+                ),
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
@@ -694,9 +727,12 @@ def profiles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             changed = edit_entity(
                 name=name,
                 initial=initial,
+                before_payload=initial if existing else None,
                 validate=validate,
                 commit=commit,
-                audit=lambda before, after: _audit_entry(uow, "profile", name, before, after),
+                audit=lambda before, after, diff, metadata, action: _audit_entry(
+                    uow, "profile", name, before, after, diff, metadata, action
+                ),
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
@@ -782,9 +818,12 @@ def recipes_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
             changed = edit_entity(
                 name=name,
                 initial=initial,
+                before_payload=initial if existing else None,
                 validate=validate,
                 commit=commit,
-                audit=lambda before, after: _audit_entry(uow, "recipe", name, before, after),
+                audit=lambda before, after, diff, metadata, action: _audit_entry(
+                    uow, "recipe", name, before, after, diff, metadata, action
+                ),
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)
@@ -844,7 +883,8 @@ def prompts_import(ctx: typer.Context, path: Path = typer.Argument(..., exists=T
     conn = ensure_db(ctx.obj["db"])
     file_hash = _hash_file(path)
     source = f"prompts_import:{path}:{file_hash}"
-    audit_context = build_audit_context()
+    audit_metadata = {"source_path": str(path), "source_hash": file_hash}
+    audit_context = build_audit_context(metadata=audit_metadata)
 
     def _prompt_entity_name(
         activity: str, slot_name: str, stage: str, prompt_family: str | None, role_name: str | None
@@ -876,17 +916,15 @@ def prompts_import(ctx: typer.Context, path: Path = typer.Argument(..., exists=T
             if existing and existing.role_preset_id:
                 before_role_rec = uow.roles.get_by_id(existing.role_preset_id)
                 before_role = before_role_rec.name if before_role_rec else None
-            before_json = (
-                json_dumps(
-                    {
-                        "activity": existing.activity,
-                        "slot_name": existing.slot_name,
-                        "stage": existing.stage,
-                        "prompt_family": existing.prompt_family,
-                        "role_preset": before_role,
-                        "template": existing.template,
-                    }
-                )
+            before_payload = (
+                {
+                    "activity": existing.activity,
+                    "slot_name": existing.slot_name,
+                    "stage": existing.stage,
+                    "prompt_family": existing.prompt_family,
+                    "role_preset": before_role,
+                    "template": existing.template,
+                }
                 if existing
                 else None
             )
@@ -898,21 +936,25 @@ def prompts_import(ctx: typer.Context, path: Path = typer.Argument(..., exists=T
                 prompt_family=prompt_family,
                 role_preset_id=role_id,
             )
-            after_json = json_dumps(
-                {
-                    "activity": item["activity"],
-                    "slot_name": item["slot_name"],
-                    "stage": item["stage"],
-                    "prompt_family": prompt_family,
-                    "role_preset": role_name,
-                    "template": item["template"],
-                }
-            )
+            after_payload = {
+                "activity": item["activity"],
+                "slot_name": item["slot_name"],
+                "stage": item["stage"],
+                "prompt_family": prompt_family,
+                "role_preset": role_name,
+                "template": item["template"],
+            }
+            before_json = json_dumps(redact_payload(before_payload)) if before_payload is not None else None
+            after_json = json_dumps(redact_payload(after_payload))
+            diff_summary = summarize_diff(before_payload, after_payload)
+            action = "create" if existing is None else "update"
             uow.audit_log.add(
                 entity_type="prompt",
                 entity_name=_prompt_entity_name(item["activity"], item["slot_name"], item["stage"], prompt_family, role_name),
+                action=action,
                 before_json=before_json,
                 after_json=after_json,
+                diff_summary=diff_summary,
                 source=source,
                 **audit_context,
             )
@@ -1019,9 +1061,12 @@ def prompts_edit(
             changed = edit_entity(
                 name=key,
                 initial=initial,
+                before_payload=initial,
                 validate=validate,
                 commit=commit,
-                audit=lambda before, after: _audit_entry(uow, "prompt", key, before, after),
+                audit=lambda before, after, diff, metadata, action: _audit_entry(
+                    uow, "prompt", key, before, after, diff, metadata, action
+                ),
             )
         except EditError as exc:
             typer.secho(str(exc), fg=typer.colors.RED)

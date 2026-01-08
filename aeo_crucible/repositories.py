@@ -452,20 +452,61 @@ class AuditLogRepo:
         self,
         entity_type: str,
         entity_name: str,
+        action: str | None,
         before_json: str | None,
         after_json: str | None,
-        actor: str | None,
-        host: str | None,
+        diff_summary: str | None,
+        metadata_json: str | None,
+        actor_user: str | None,
+        actor_host: str | None,
+        actor_pid: int | None,
         cwd: str | None,
         command: str | None,
+        argv_json: str | None,
         source: str | None,
     ) -> int:
         now = utc_now()
         cursor = self._conn.execute(
             """
-            INSERT INTO audit_log (entity_type, entity_name, before_json, after_json, actor, host, cwd, command, source, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO audit_log (
+                entity_type,
+                entity_name,
+                action,
+                before_json,
+                after_json,
+                actor_user,
+                actor_host,
+                actor_pid,
+                cwd,
+                command,
+                argv_json,
+                diff_summary,
+                metadata_json,
+                source,
+                created_at,
+                actor,
+                host
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (entity_type, entity_name, before_json, after_json, actor, host, cwd, command, source, now),
+            (
+                entity_type,
+                entity_name,
+                action,
+                before_json,
+                after_json,
+                actor_user,
+                actor_host,
+                actor_pid,
+                cwd,
+                command,
+                argv_json,
+                diff_summary,
+                metadata_json,
+                source,
+                now,
+                actor_user,
+                actor_host,
+            ),
         )
         return int(cursor.lastrowid)

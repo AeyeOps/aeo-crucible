@@ -12,4 +12,4 @@ def test_db_migrations_apply(tmp_path: Path) -> None:
     conn = ensure_db(db_path)
     rows = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
     versions = [row["version"] for row in rows]
-    assert versions == [1]
+    assert versions == [1, 2]

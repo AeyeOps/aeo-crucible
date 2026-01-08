@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from aeo_crucible.db import json_dumps
-from aeo_crucible.editing import build_audit_context
+from aeo_crucible.editing import build_audit_context, redact_payload, summarize_diff
 from aeo_crucible.models import ProfileSlotRecord
 from aeo_crucible.schemas import ProviderType
 from aeo_crucible.unit_of_work import UnitOfWork
@@ -78,6 +79,31 @@ def _hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _audit_change(
+    uow: UnitOfWork,
+    entity_type: str,
+    entity_name: str,
+    before_payload: dict | None,
+    after_payload: dict | None,
+    audit_context: dict,
+    source: str | None,
+) -> None:
+    before_json = json_dumps(redact_payload(before_payload)) if before_payload is not None else None
+    after_json = json_dumps(redact_payload(after_payload)) if after_payload is not None else None
+    diff_summary = summarize_diff(before_payload, after_payload)
+    action = "create" if before_payload is None else "update"
+    uow.audit_log.add(
+        entity_type=entity_type,
+        entity_name=entity_name,
+        action=action,
+        before_json=before_json,
+        after_json=after_json,
+        diff_summary=diff_summary,
+        source=source,
+        **audit_context,
+    )
+
+
 def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
     result = ImportResult()
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -87,7 +113,8 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
 
     raw = normalize_legacy_config(raw)
     file_hash = _hash_file(path)
-    audit_context = build_audit_context()
+    audit_metadata = {"source_path": str(path), "source_hash": file_hash}
+    audit_context = build_audit_context(metadata=audit_metadata)
     source = f"import:{path}:{file_hash}"
 
     loop_count = raw.get("loop_count")
@@ -114,16 +141,19 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
         ("codex-cli", ProviderType.CODEX_CLI.value),
         ("gemini-cli", ProviderType.GEMINI_CLI.value),
     ):
+        existing_provider = uow.providers.get_by_name(name)
+        before_payload = None
+        if existing_provider:
+            before_payload = {
+                "name": existing_provider.name,
+                "type": existing_provider.type,
+                "config": json.loads(existing_provider.config_json),
+                "secret_ref": existing_provider.secret_ref,
+            }
         record = uow.providers.upsert(name=name, provider_type=provider_type, config={}, secret_ref=None)
         provider_records[name] = record.id
-        uow.audit_log.add(
-            entity_type="provider",
-            entity_name=name,
-            before_json=None,
-            after_json=json_dumps({"name": name, "type": provider_type, "config": {}}),
-            source=source,
-            **audit_context,
-        )
+        after_payload = {"name": name, "type": provider_type, "config": {}, "secret_ref": None}
+        _audit_change(uow, "provider", name, before_payload, after_payload, audit_context, source)
 
     def _role_payload(block: dict[str, Any], include_findings_marker: bool = False) -> tuple[dict[str, Any], int | None]:
         config: dict[str, Any] = {
@@ -165,6 +195,18 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
         config, timeout = _role_payload(block)
         supports_resume = bool(config.get("resume_template"))
         role_name = f"planner-{provider_key}"
+        existing_role = uow.roles.get_by_name(role_name)
+        before_payload = None
+        if existing_role:
+            provider = uow.providers.get_by_id(existing_role.provider_id)
+            before_payload = {
+                "name": existing_role.name,
+                "provider": provider.name if provider else None,
+                "prompt_family": existing_role.prompt_family,
+                "config": json.loads(existing_role.config_json),
+                "timeout_seconds": existing_role.timeout_seconds,
+                "supports_resume": bool(existing_role.supports_resume),
+            }
         record = uow.roles.upsert(
             name=role_name,
             provider_id=provider_records[provider_name],
@@ -174,14 +216,15 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
             supports_resume=supports_resume,
         )
         role_ids[role_name] = record.id
-        uow.audit_log.add(
-            entity_type="role_preset",
-            entity_name=role_name,
-            before_json=None,
-            after_json=json_dumps({"name": role_name, "provider": provider_name, "config": config}),
-            source=source,
-            **audit_context,
-        )
+        after_payload = {
+            "name": role_name,
+            "provider": provider_name,
+            "prompt_family": None,
+            "config": config,
+            "timeout_seconds": timeout,
+            "supports_resume": supports_resume,
+        }
+        _audit_change(uow, "role_preset", role_name, before_payload, after_payload, audit_context, source)
 
     # Reviewer roles
     for provider_key, provider_name, include_marker in (
@@ -198,6 +241,18 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
         config, timeout = _role_payload(block, include_findings_marker=include_marker)
         supports_resume = bool(config.get("resume_template"))
         role_name = f"reviewer-{provider_key}"
+        existing_role = uow.roles.get_by_name(role_name)
+        before_payload = None
+        if existing_role:
+            provider = uow.providers.get_by_id(existing_role.provider_id)
+            before_payload = {
+                "name": existing_role.name,
+                "provider": provider.name if provider else None,
+                "prompt_family": existing_role.prompt_family,
+                "config": json.loads(existing_role.config_json),
+                "timeout_seconds": existing_role.timeout_seconds,
+                "supports_resume": bool(existing_role.supports_resume),
+            }
         record = uow.roles.upsert(
             name=role_name,
             provider_id=provider_records[provider_name],
@@ -207,32 +262,48 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
             supports_resume=supports_resume,
         )
         role_ids[role_name] = record.id
-        uow.audit_log.add(
-            entity_type="role_preset",
-            entity_name=role_name,
-            before_json=None,
-            after_json=json_dumps({"name": role_name, "provider": provider_name, "config": config}),
-            source=source,
-            **audit_context,
-        )
+        after_payload = {
+            "name": role_name,
+            "provider": provider_name,
+            "prompt_family": None,
+            "config": config,
+            "timeout_seconds": timeout,
+            "supports_resume": supports_resume,
+        }
+        _audit_change(uow, "role_preset", role_name, before_payload, after_payload, audit_context, source)
 
     if result.errors:
         return result
 
+    role_lookup = {role.id: role.name for role in uow.roles.list()}
+    existing_profile = uow.profiles.get_by_name("plan-review-loop")
+    before_payload = None
+    if existing_profile:
+        existing_slots = uow.profile_slots.list_for_profile(existing_profile.id)
+        before_payload = {
+            "name": existing_profile.name,
+            "description": existing_profile.description,
+            "slots": [
+                {"slot_name": slot.slot_name, "role_preset": role_lookup.get(slot.role_preset_id)}
+                for slot in existing_slots
+            ],
+        }
     profile = uow.profiles.upsert(name="plan-review-loop", description="Imported from YAML")
-    uow.audit_log.add(
-        entity_type="profile",
-        entity_name=profile.name,
-        before_json=None,
-        after_json=json_dumps({"name": profile.name, "description": profile.description}),
-        source=source,
-        **audit_context,
-    )
     planner_role = role_ids.get(f"planner-{planner_type}")
     reviewer_role = role_ids.get(f"reviewer-{reviewer_type}")
     if planner_role is None or reviewer_role is None:
         result.errors.append("Planner/reviewer roles not found for selected types")
         return result
+
+    after_payload = {
+        "name": profile.name,
+        "description": profile.description,
+        "slots": [
+            {"slot_name": "planner", "role_preset": role_lookup.get(planner_role)},
+            {"slot_name": "reviewer", "role_preset": role_lookup.get(reviewer_role)},
+        ],
+    }
+    _audit_change(uow, "profile", profile.name, before_payload, after_payload, audit_context, source)
 
     uow.profile_slots.replace_slots(
         profile.id,
@@ -242,6 +313,18 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
         ],
     )
 
+    existing_recipe = uow.recipes.get_by_name("plan-review-loop")
+    before_payload = None
+    if existing_recipe:
+        profile_before = uow.profiles.get_by_id(existing_recipe.profile_id)
+        before_payload = {
+            "name": existing_recipe.name,
+            "activity": existing_recipe.activity,
+            "profile": profile_before.name if profile_before else None,
+            "loops": existing_recipe.loops,
+            "output_template": existing_recipe.output_template,
+            "default_cwd": existing_recipe.default_cwd,
+        }
     recipe = uow.recipes.upsert(
         name="plan-review-loop",
         activity="plan",
@@ -250,69 +333,97 @@ def import_yaml(path: Path, uow: UnitOfWork) -> ImportResult:
         output_template=str(output_path),
         default_cwd=str(working_directory),
     )
-    uow.audit_log.add(
-        entity_type="recipe",
-        entity_name=recipe.name,
-        before_json=None,
-        after_json=json_dumps(
-            {
-                "name": recipe.name,
-                "activity": recipe.activity,
-                "profile": profile.name,
-                "loops": recipe.loops,
-                "output_template": recipe.output_template,
-                "default_cwd": recipe.default_cwd,
-            }
-        ),
-        source=source,
-        **audit_context,
-    )
+    after_payload = {
+        "name": recipe.name,
+        "activity": recipe.activity,
+        "profile": profile.name,
+        "loops": recipe.loops,
+        "output_template": recipe.output_template,
+        "default_cwd": recipe.default_cwd,
+    }
+    _audit_change(uow, "recipe", recipe.name, before_payload, after_payload, audit_context, source)
 
     prompts = raw.get("prompts", {})
     if prompts.get("claude_initial"):
+        existing_prompt = uow.prompts.find_by_key("plan", "planner", "initial")
+        before_payload = None
+        if existing_prompt:
+            before_payload = {
+                "activity": existing_prompt.activity,
+                "slot_name": existing_prompt.slot_name,
+                "stage": existing_prompt.stage,
+                "prompt_family": existing_prompt.prompt_family,
+                "role_preset": None,
+                "template": existing_prompt.template,
+            }
         record = uow.prompts.upsert(
             activity="plan",
             slot_name="planner",
             stage="initial",
             template=prompts.get("claude_initial"),
         )
-        uow.audit_log.add(
-            entity_type="prompt",
-            entity_name="plan/planner/initial",
-            before_json=None,
-            after_json=json_dumps({"activity": record.activity, "slot_name": record.slot_name, "stage": record.stage}),
-            source=source,
-            **audit_context,
-        )
+        after_payload = {
+            "activity": record.activity,
+            "slot_name": record.slot_name,
+            "stage": record.stage,
+            "prompt_family": record.prompt_family,
+            "role_preset": None,
+            "template": record.template,
+        }
+        _audit_change(uow, "prompt", "plan/planner/initial", before_payload, after_payload, audit_context, source)
     if prompts.get("claude_continue"):
+        existing_prompt = uow.prompts.find_by_key("plan", "planner", "continue")
+        before_payload = None
+        if existing_prompt:
+            before_payload = {
+                "activity": existing_prompt.activity,
+                "slot_name": existing_prompt.slot_name,
+                "stage": existing_prompt.stage,
+                "prompt_family": existing_prompt.prompt_family,
+                "role_preset": None,
+                "template": existing_prompt.template,
+            }
         record = uow.prompts.upsert(
             activity="plan",
             slot_name="planner",
             stage="continue",
             template=prompts.get("claude_continue"),
         )
-        uow.audit_log.add(
-            entity_type="prompt",
-            entity_name="plan/planner/continue",
-            before_json=None,
-            after_json=json_dumps({"activity": record.activity, "slot_name": record.slot_name, "stage": record.stage}),
-            source=source,
-            **audit_context,
-        )
+        after_payload = {
+            "activity": record.activity,
+            "slot_name": record.slot_name,
+            "stage": record.stage,
+            "prompt_family": record.prompt_family,
+            "role_preset": None,
+            "template": record.template,
+        }
+        _audit_change(uow, "prompt", "plan/planner/continue", before_payload, after_payload, audit_context, source)
     if prompts.get("codex_review"):
+        existing_prompt = uow.prompts.find_by_key("plan", "reviewer", "review")
+        before_payload = None
+        if existing_prompt:
+            before_payload = {
+                "activity": existing_prompt.activity,
+                "slot_name": existing_prompt.slot_name,
+                "stage": existing_prompt.stage,
+                "prompt_family": existing_prompt.prompt_family,
+                "role_preset": None,
+                "template": existing_prompt.template,
+            }
         record = uow.prompts.upsert(
             activity="plan",
             slot_name="reviewer",
             stage="review",
             template=prompts.get("codex_review"),
         )
-        uow.audit_log.add(
-            entity_type="prompt",
-            entity_name="plan/reviewer/review",
-            before_json=None,
-            after_json=json_dumps({"activity": record.activity, "slot_name": record.slot_name, "stage": record.stage}),
-            source=source,
-            **audit_context,
-        )
+        after_payload = {
+            "activity": record.activity,
+            "slot_name": record.slot_name,
+            "stage": record.stage,
+            "prompt_family": record.prompt_family,
+            "role_preset": None,
+            "template": record.template,
+        }
+        _audit_change(uow, "prompt", "plan/reviewer/review", before_payload, after_payload, audit_context, source)
 
     return result

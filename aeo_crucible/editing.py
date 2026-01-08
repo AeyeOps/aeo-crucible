@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import socket
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from aeo_crucible.db import json_dumps
 
@@ -17,37 +18,64 @@ class EditError(Exception):
     pass
 
 
-def _redact(value: str) -> str:
+REDACTION_KEYS = ("key", "token", "secret", "password", "authorization")
+
+
+def _redact_env(value: str) -> str:
     return value.replace("env:", "env:REDACTED_")
 
 
-def _apply_redaction(payload: dict) -> dict:
-    redacted = json.loads(json.dumps(payload))
-    for key, val in list(redacted.items()):
-        if isinstance(val, str) and val.startswith("env:"):
-            redacted[key] = _redact(val)
-        if isinstance(val, dict):
-            redacted[key] = _apply_redaction(val)
-        if isinstance(val, list):
-            new_list = []
-            for item in val:
-                if isinstance(item, dict):
-                    new_list.append(_apply_redaction(item))
-                elif isinstance(item, str) and item.startswith("env:"):
-                    new_list.append(_redact(item))
-                else:
-                    new_list.append(item)
-            redacted[key] = new_list
-    return redacted
+def _should_redact_key(key: str) -> bool:
+    lowered = key.lower()
+    return any(fragment in lowered for fragment in REDACTION_KEYS)
+
+
+def redact_payload(payload: Any, key: str | None = None) -> Any:
+    if payload is None:
+        return None
+    if key and _should_redact_key(key):
+        return "REDACTED"
+    if isinstance(payload, str):
+        return _redact_env(payload) if payload.startswith("env:") else payload
+    if isinstance(payload, dict):
+        return {item_key: redact_payload(item_value, item_key) for item_key, item_value in payload.items()}
+    if isinstance(payload, list):
+        return [redact_payload(item) for item in payload]
+    return payload
+
+
+def summarize_diff(before: dict | None, after: dict | None) -> str | None:
+    if before is None and after is None:
+        return None
+    if before is None:
+        return "created"
+    if after is None:
+        return "deleted"
+    if before == after:
+        return "no_change"
+    before_keys = set(before.keys())
+    after_keys = set(after.keys())
+    added = sorted(after_keys - before_keys)
+    removed = sorted(before_keys - after_keys)
+    changed = sorted(key for key in before_keys & after_keys if before.get(key) != after.get(key))
+    parts: list[str] = []
+    if added:
+        parts.append(f"added={','.join(added)}")
+    if removed:
+        parts.append(f"removed={','.join(removed)}")
+    if changed:
+        parts.append(f"updated={','.join(changed)}")
+    return "; ".join(parts) if parts else "updated"
 
 
 def edit_entity(
     *,
     name: str,
     initial: dict,
+    before_payload: dict | None = None,
     validate: Callable[[dict], None],
     commit: Callable[[dict], None],
-    audit: Callable[[str | None, str | None], None],
+    audit: Callable[[str | None, str | None, str | None, dict | None, str], None],
 ) -> bool:
     editor = os.environ.get("EDITOR")
     if not editor:
@@ -76,16 +104,24 @@ def edit_entity(
     validate(payload)
     commit(payload)
 
-    before = json_dumps(_apply_redaction(initial))
-    after = json_dumps(_apply_redaction(payload))
-    audit(before, after)
+    metadata = {"editor": editor, "temp_path": str(temp_path)}
+    before_state = before_payload if before_payload is not None else None
+    before_json = json_dumps(redact_payload(before_state)) if before_state is not None else None
+    after_json = json_dumps(redact_payload(payload))
+    diff_summary = summarize_diff(before_state, payload)
+    action = "create" if before_state is None else "update"
+    audit(before_json, after_json, diff_summary, metadata, action)
     return True
 
 
-def build_audit_context() -> dict:
+def build_audit_context(metadata: dict | None = None) -> dict:
+    argv = list(os.sys.argv)
     return {
-        "actor": os.environ.get("USER"),
-        "host": socket.gethostname(),
+        "actor_user": getpass.getuser() or os.environ.get("USER"),
+        "actor_host": socket.gethostname(),
+        "actor_pid": os.getpid(),
         "cwd": str(Path.cwd()),
-        "command": " ".join(os.sys.argv),
+        "command": " ".join(argv),
+        "argv_json": json_dumps(argv),
+        "metadata_json": json_dumps(redact_payload(metadata)) if metadata else None,
     }

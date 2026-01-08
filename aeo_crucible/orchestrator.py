@@ -243,7 +243,12 @@ class ActivityEngine:
                 cwd=str(cwd),
                 loops_configured=loops_configured,
             )
-            artifact_dir = cwd / ".aeo-crucible" / "runs" / str(run_id)
+            db_path = Path(self._db_path).expanduser()
+            if not db_path.is_absolute():
+                db_path = (Path.cwd() / db_path).resolve()
+            else:
+                db_path = db_path.resolve()
+            artifact_dir = db_path.parent / "runs" / str(run_id)
             artifact_dir.mkdir(parents=True, exist_ok=True)
             uow.runs.update_artifact_dir(run_id, str(artifact_dir))
             uow.runs.set_running(run_id)
@@ -303,18 +308,22 @@ class ActivityEngine:
     def _resolve_recipe(
         self, uow: UnitOfWork, activity: str, recipe_name: str | None
     ) -> tuple[RecipeRecord | None, ProfileRecord | None]:
-        recipe: RecipeRecord | None = None
         if recipe_name:
-            recipe = uow.recipes.get_by_name(recipe_name)
-            if recipe is None:
+            selected = uow.recipes.get_by_name(recipe_name)
+            if selected is None:
                 raise ValueError(f"Recipe not found: {recipe_name}")
+            recipe = selected
         else:
-            for candidate in uow.recipes.list():
-                if candidate.activity == activity:
-                    recipe = candidate
-                    break
-        if recipe is None:
-            return None, None
+            matches = [candidate for candidate in uow.recipes.list() if candidate.activity == activity]
+            if not matches:
+                return None, None
+            if len(matches) == 1:
+                recipe = matches[0]
+            else:
+                names = ", ".join(sorted(candidate.name for candidate in matches))
+                raise ValueError(
+                    f"Multiple recipes available for activity '{activity}': {names}. Use --recipe to select."
+                )
         profile = uow.profiles.get_by_id(recipe.profile_id)
         return recipe, profile
 

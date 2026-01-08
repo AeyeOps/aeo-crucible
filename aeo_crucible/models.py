@@ -108,11 +108,18 @@ class AuditLogRecord:
     id: int
     entity_type: str
     entity_name: str
+    action: str | None
     before_json: str | None
     after_json: str | None
-    actor: str | None
-    host: str | None
+    diff_summary: str | None
+    metadata_json: str | None
+    actor_user: str | None
+    actor_host: str | None
+    actor_pid: int | None
     cwd: str | None
     command: str | None
+    argv_json: str | None
+    actor: str | None
+    host: str | None
     source: str | None
     created_at: str
