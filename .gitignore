@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Type checkers
+.mypy_cache/
+.pytype/
+
+# Linters
+.ruff_cache/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# UV
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Project
+*.log
+
+# Environment files (never commit secrets)
+.env
+.env.local
+.env.*.local
+
+# Local databases / state
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Streaming / run artifacts
+*.jsonl
+*.ndjson

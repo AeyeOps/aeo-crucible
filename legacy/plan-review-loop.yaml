@@ -1,0 +1,216 @@
+# Claude-Codex Plan-Review Loop Configuration
+# All fields required - no hardcoded defaults
+
+# Review iterations (1-10)
+loop_count: 10
+# Must exist
+working_directory: "."
+
+request:
+  description: |
+    create a 3ds model of two black holes colliding with as much
+    of the known physics as possible and animate it going from 
+    the two bodies not touching and coming together over 5 seconds
+    and at that point they begin that collision effect 
+    and then it should up with whatever we understand today would 
+    happen as a result. We'll watch it from the perspective of an 
+    observer and let's include what we believe space will look like
+    as the background so this feels immersive as if we're truly
+    witnessing it.
+    It's important that you use the chrome-devtools to test and 
+    iron out and script errors before calling it done. So imporatnt 
+    to reflect that in the plan
+
+
+  # Relative to working_directory
+  output_path: "docs/plans/prl-black-holes.md"
+
+# Model options (use alias or full name with datestamp):
+#   opus    → claude-opus-4-5-20251101
+#   sonnet  → claude-sonnet-4-5-20250929
+#   haiku   → claude-haiku-4-5 (or claude-haiku-4-5-20251001 for Bedrock)
+# Note: Extended thinking is automatic/prompt-based, no CLI flag needed
+claude:
+  # --print: non-interactive, --output-format json: parseable output
+  # --permission-mode plan: read-only analysis (initial), omit for refinement (resume)
+  # --model: specify model inline
+  command_template: claude --print --output-format json --permission-mode plan --dangerously-skip-permissions --model claude-opus-4-5-20251101
+  resume_template: claude --resume {session_id} --print --output-format json --permission-mode plan --dangerously-skip-permissions --model claude-opus-4-5-20251101
+  timeout_seconds: 1800
+
+# Model options:
+#   gpt-5.2-codex      → most advanced agentic coding model
+#   gpt-5.1-codex-max  → optimized for long-horizon agentic tasks
+#   gpt-5-codex-mini   → compact, low-latency (alias: codex-mini-latest)
+#   o3, o4-mini        → OpenAI reasoning models
+# Reasoning effort (--config 'reasoning_effort=X'):
+#   low    → faster, less thorough
+#   medium → balanced (default)
+#   high   → more thorough
+#   xhigh  → maximum reasoning (slowest)
+codex:
+  # All config via --config 'key=value' flags inline
+  command_template: codex review --config 'sandbox_permissions=danger-full-access' --config 'reasoning_effort=Medium' --config 'model=gpt-5.2-codex' -
+  timeout_seconds: 1800
+  # Marker that identifies where final review content starts in Codex output
+  # Everything before this is thinking/exec traces (logged but not sent to Claude)
+  findings_marker: "Full review comments:"
+  # Suppress model refresh errors
+  env:
+    RUST_LOG: "warn,codex_core::codex=off"
+
+# Type: "claude", "codex", or "gemini"
+#   - "claude": Claude Code as planner (supports --resume for session continuity)
+#   - "codex": Codex as planner (supports session resume via --json mode)
+#   - "gemini": Gemini CLI as planner (supports --resume for session resume)
+#
+# Gemini model options (--model flag):
+#   gemini-3-pro-preview    → latest, most capable (preview, verified working)
+#   gemini-3-flash-preview  → latest, fast (preview, verified working)
+#   gemini-2.5-pro          → stable, best for complex planning
+#   gemini-2.5-flash        → stable, balanced speed/quality
+#   gemini-2.5-flash-lite   → stable, fastest/cheapest
+planner:
+  # Change to use different planner
+  type: "codex"
+
+  # Claude Code planner configuration
+  claude:
+    command_template: "claude --print --output-format json --permission-mode plan --dangerously-skip-permissions --model claude-opus-4-5-20251101"
+    resume_template: "claude --resume {session_id} --print --output-format json --dangerously-skip-permissions --model claude-opus-4-5-20251101"
+    timeout_seconds: 1800
+
+  # Codex planner configuration (supports session resume via --json mode)
+  codex:
+    command_template: "codex exec --json --sandbox danger-full-access --config 'reasoning_effort=medium' --model gpt-5.1-codex-max -"
+    resume_template: "codex exec --json resume {session_id} -"
+    timeout_seconds: 1800
+    env:
+      RUST_LOG: "warn,codex_core::codex=off"
+
+  # Gemini planner configuration
+  gemini:
+    command_template: "gemini --output-format json --approval-mode yolo --model gemini-3-flash-preview"
+    resume_template: "gemini --debug true --output-format json --approval-mode yolo --resume {session_id} --model gemini-3-flash-preview"
+    timeout_seconds: 1800
+    env: {}
+
+# Type: "claude", "codex", or "gemini"
+#   - "claude": Use Claude Code as reviewer (fresh context, no --resume)
+#   - "codex": Use Codex as reviewer (reasoning + execution traces)
+#   - "gemini": Use Gemini CLI as reviewer (fresh context)
+#
+# Gemini model options (--model flag):
+#   gemini-3-pro-preview    → latest, most capable (preview, verified working)
+#   gemini-3-flash-preview  → latest, fast (preview, verified working)
+#   gemini-2.5-pro          → stable, best for thorough reviews
+#   gemini-2.5-flash        → stable, balanced speed/quality
+#   gemini-2.5-flash-lite   → stable, fastest/cheapest
+reviewer:
+  # Change to use different reviewer
+  type: "codex"
+
+  # Claude Code reviewer configuration
+  claude:
+    command_template: "claude --print --output-format json --permission-mode plan --dangerously-skip-permissions --model claude-sonnet-4-5-20250929"
+    timeout_seconds: 1800
+
+  # Codex reviewer configuration (supports session resume via --json mode)
+  # Two modes:
+  #   1. JSON mode (--json): Parses JSONL from stdout, extracts thread_id for resume
+  #   2. Legacy mode (findings_marker): Reads from stderr, extracts via marker
+  codex:
+    # JSON mode for session resume support
+    command_template: "codex exec --json --sandbox danger-full-access --config 'reasoning_effort=Medium' --config 'model=gpt-5.2' -"
+    resume_template: "codex exec --json resume {session_id} -"
+    timeout_seconds: 1800
+    # findings_marker is not needed in JSON mode (parsed from JSONL)
+    env:
+      RUST_LOG: "warn,codex_core::codex=off"
+
+  # Gemini reviewer configuration
+  gemini:
+    command_template: "gemini --output-format json --approval-mode yolo --model gemini-3-flash-preview"
+    timeout_seconds: 1800
+    env: {}
+
+prompts:
+  claude_initial: |
+    /invoke-skills
+
+    Then use these skills:
+    - pdi-claude:opus-prompting (for prompt optimization)
+    - pdi-development-tools:markdown-mermaid (for diagrams)
+
+    Create a comprehensive architectural and execution plan for:
+
+    {requirement}
+
+    Save the plan document to: {output_path}
+
+    After creating the plan, respond with ONLY:
+    1. The full file path where the plan was saved
+    2. A 2-3 sentence summary of the objective and approach
+
+    Do NOT output the full plan content to the console.
+
+  claude_continue: |
+    A reviewer has analyzed your plan and provided feedback.
+
+    REVIEWER FEEDBACK:
+    {codex_findings}
+
+    CURRENT PLAN (for stateless planners without session context):
+    {current_plan}
+
+    Update the plan at {output_path} to address:
+    - Errors identified
+    - Omissions noted
+    - Clarifications needed
+    - Optimization suggestions
+
+    After updating, respond with:
+    - Which issues were addressed
+    - Brief summary of changes
+    - Any items not addressed (with rationale)
+
+  codex_review: |
+    Review the uncommitted plan document at: {plan_path}
+
+    Analyze against the actual codebase for:
+
+    1. ERRORS
+       - Factual mistakes
+       - Incorrect assumptions about the codebase
+       - Contradictions within the plan
+
+    2. OMISSIONS
+       - Missing implementation steps
+       - Overlooked dependencies
+       - Gaps in test coverage
+
+    3. CLARIFICATIONS NEEDED
+       - Ambiguous language
+       - Open-ended statements
+       - Undefined terms
+
+    4. OPTIMIZATIONS
+       - Better approaches based on existing patterns
+       - Reusable code/patterns already in codebase
+       - Performance considerations
+
+    For each finding, provide:
+    - Category (error/omission/clarification/optimization)
+    - Location in document
+    - Specific issue
+    - Suggested resolution
+
+output:
+  temp_directory: "/tmp/plan-review-loop"
+  colors:
+    stage: "bold cyan"
+    claude_response: "green"
+    codex_prompt: "yellow"
+    codex_command: "blue"
+    error: "bold red"
+    success: "bold green"
