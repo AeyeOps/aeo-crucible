@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import typer
 
-from aeo_crucible.db import default_db_path, ensure_db
+from aeo_crucible.db import default_db_path, ensure_db, json_dumps
 from aeo_crucible.editing import EditError, build_audit_context, edit_entity
 from aeo_crucible.orchestrator import ActivityEngine, PlanReviewActivity, ReviewActivity
 from aeo_crucible.output import RunSummary, emit_summary, emit_validation
@@ -423,16 +424,24 @@ def _emit(data: Any, json_mode: bool, quiet: bool) -> None:
         typer.echo(json.dumps(data, ensure_ascii=True))
 
 
-def _audit_entry(uow: UnitOfWork, entity_type: str, entity_name: str, before: str | None, after: str | None) -> None:
+def _audit_entry(
+    uow: UnitOfWork, entity_type: str, entity_name: str, before: str | None, after: str | None, source: str | None = None
+) -> None:
     context = build_audit_context()
     uow.audit_log.add(
         entity_type=entity_type,
         entity_name=entity_name,
         before_json=before,
         after_json=after,
-        source=None,
+        source=source,
         **context,
     )
+
+
+def _hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    digest.update(path.read_bytes())
+    return digest.hexdigest()
 
 
 @providers_app.command("list")
@@ -833,21 +842,79 @@ def prompts_import(ctx: typer.Context, path: Path = typer.Argument(..., exists=T
     if not isinstance(payload, list):
         raise typer.Exit(code=3)
     conn = ensure_db(ctx.obj["db"])
+    file_hash = _hash_file(path)
+    source = f"prompts_import:{path}:{file_hash}"
+    audit_context = build_audit_context()
+
+    def _prompt_entity_name(
+        activity: str, slot_name: str, stage: str, prompt_family: str | None, role_name: str | None
+    ) -> str:
+        suffix: list[str] = []
+        if role_name:
+            suffix.append(f"role={role_name}")
+        if prompt_family:
+            suffix.append(f"family={prompt_family}")
+        if suffix:
+            return f"{activity}/{slot_name}/{stage}:" + ",".join(suffix)
+        return f"{activity}/{slot_name}/{stage}"
+
     with UnitOfWork(conn) as uow:
         for item in payload:
             role_id = None
+            role_name = None
             if item.get("role_preset"):
                 role_rec = uow.roles.get_by_name(item["role_preset"])
                 if role_rec is None:
                     raise typer.Exit(code=3)
                 role_id = role_rec.id
+                role_name = role_rec.name
+            prompt_family = item.get("prompt_family")
+            existing = uow.prompts.find_by_key(
+                item["activity"], item["slot_name"], item["stage"], prompt_family, role_id
+            )
+            before_role = None
+            if existing and existing.role_preset_id:
+                before_role_rec = uow.roles.get_by_id(existing.role_preset_id)
+                before_role = before_role_rec.name if before_role_rec else None
+            before_json = (
+                json_dumps(
+                    {
+                        "activity": existing.activity,
+                        "slot_name": existing.slot_name,
+                        "stage": existing.stage,
+                        "prompt_family": existing.prompt_family,
+                        "role_preset": before_role,
+                        "template": existing.template,
+                    }
+                )
+                if existing
+                else None
+            )
             uow.prompts.upsert(
                 activity=item["activity"],
                 slot_name=item["slot_name"],
                 stage=item["stage"],
                 template=item["template"],
-                prompt_family=item.get("prompt_family"),
+                prompt_family=prompt_family,
                 role_preset_id=role_id,
+            )
+            after_json = json_dumps(
+                {
+                    "activity": item["activity"],
+                    "slot_name": item["slot_name"],
+                    "stage": item["stage"],
+                    "prompt_family": prompt_family,
+                    "role_preset": role_name,
+                    "template": item["template"],
+                }
+            )
+            uow.audit_log.add(
+                entity_type="prompt",
+                entity_name=_prompt_entity_name(item["activity"], item["slot_name"], item["stage"], prompt_family, role_name),
+                before_json=before_json,
+                after_json=after_json,
+                source=source,
+                **audit_context,
             )
     if not ctx.obj["json"] and not ctx.obj["quiet"]:
         typer.echo(f"Imported prompts from {path}")

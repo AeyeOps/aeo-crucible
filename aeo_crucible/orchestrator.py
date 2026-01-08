@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import mimetypes
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,7 +108,11 @@ class RunContext:
             session_id=self.session_by_slot.get(slot.slot_name),
             use_resume=use_resume,
         )
-        if self.output_path and slot.slot_name == "planner" and result.success and result.output:
+        should_write_output = slot.provider.type in {
+            ProviderType.LOCAL_RUNNER.value,
+            ProviderType.OPENAI_HTTP.value,
+        }
+        if self.output_path and slot.slot_name == "planner" and result.success and result.output and should_write_output:
             self.output_path.parent.mkdir(parents=True, exist_ok=True)
             self.output_path.write_text(result.output, encoding="utf-8")
         return StepResult(
@@ -242,6 +247,7 @@ class ActivityEngine:
             artifact_dir.mkdir(parents=True, exist_ok=True)
             uow.runs.update_artifact_dir(run_id, str(artifact_dir))
             uow.runs.set_running(run_id)
+            uow.commit()
 
             ctx = RunContext(
                 uow=uow,
@@ -263,9 +269,8 @@ class ActivityEngine:
             elif output_path:
                 ctx.plan_path = output_path
 
-            self._build_slot_runtimes(uow, ctx, env_file=self._env_file)
-
             try:
+                self._build_slot_runtimes(uow, ctx, env_file=self._env_file)
                 for step in activity.initial_steps(ctx):
                     self._run_step(ctx, step, loop_number=0, images=images)
                 for loop_idx in range(loops_configured):
@@ -275,8 +280,10 @@ class ActivityEngine:
                     ctx.loops_completed = loop_number
                 activity.finalize(ctx)
                 uow.runs.update_status(run_id, "completed", ctx.loops_completed)
+                uow.commit()
             except Exception as exc:
                 uow.runs.update_status(run_id, "failed", ctx.loops_completed)
+                uow.commit()
                 log_error(
                     self._logger,
                     f"Run failed: {exc}",
@@ -440,6 +447,7 @@ class ActivityEngine:
             duration_ms=result.duration_ms,
             success=result.success,
         )
+        ctx.uow.commit()
         ctx.session_by_slot[slot_runtime.slot_name] = result.session_id
         if not result.success:
             raise RuntimeError(result.error or f"{step.name} failed")
@@ -570,9 +578,12 @@ def _build_messages(prompt: str, images: list[str] | None) -> list[dict[str, Any
         if image.startswith("http://") or image.startswith("https://"):
             content.append({"type": "image_url", "image_url": {"url": image}})
         else:
+            mime_type, _ = mimetypes.guess_type(image)
+            if not mime_type or not mime_type.startswith("image/"):
+                raise ValueError(f"Unsupported image type for {image}")
             data = Path(image).read_bytes()
             b64 = base64.b64encode(data).decode("ascii")
-            content.append({"type": "image_url", "image_url": {"url": f"data:application/octet-stream;base64,{b64}"}})
+            content.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}})
     return [{"role": "user", "content": content}]
 
 
