@@ -22,14 +22,18 @@ from aeo_crucible.unit_of_work import UnitOfWork
 from aeo_crucible.validation import validate_all
 from aeo_crucible.yaml_import import import_yaml
 
-app = typer.Typer(name="aeo-crucible", help="Multi-model AI orchestration: plan, review, iterate")
+app = typer.Typer(
+    name="aeo-crucible",
+    help="Multi-model AI orchestration: plan, review, iterate",
+    no_args_is_help=True,
+)
 
-config_app = typer.Typer(help="Configuration validation utilities.")
-providers_app = typer.Typer(help="Provider registry management.")
-roles_app = typer.Typer(help="Role preset registry management.")
-profiles_app = typer.Typer(help="Profile (slot mapping) registry management.")
-recipes_app = typer.Typer(help="Recipe registry management.")
-prompts_app = typer.Typer(help="Prompt template registry management.")
+config_app = typer.Typer(help="Configuration validation utilities.", no_args_is_help=True)
+providers_app = typer.Typer(help="Provider registry management.", no_args_is_help=True)
+roles_app = typer.Typer(help="Role preset registry management.", no_args_is_help=True)
+profiles_app = typer.Typer(help="Profile (slot mapping) registry management.", no_args_is_help=True)
+recipes_app = typer.Typer(help="Recipe registry management.", no_args_is_help=True)
+prompts_app = typer.Typer(help="Prompt template registry management.", no_args_is_help=True)
 
 app.add_typer(config_app, name="config")
 app.add_typer(providers_app, name="providers")
@@ -92,7 +96,7 @@ def init(ctx: typer.Context) -> None:
         typer.echo(f"Initialized DB at {ctx.obj['db']}. Import config or use registry commands to add entries.")
 
 
-@app.command("import-yaml")
+@app.command("import-yaml", no_args_is_help=True)
 def import_yaml_cmd(
     ctx: typer.Context, path: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True)
 ) -> None:
@@ -108,7 +112,7 @@ def import_yaml_cmd(
             typer.secho(f"Warning: {warning}", fg=typer.colors.YELLOW)
 
 
-@app.command("import")
+@app.command("import", no_args_is_help=True)
 def import_catalog(
     ctx: typer.Context,
     path: Path = typer.Argument(..., exists=True, readable=True, dir_okay=True, file_okay=True),
@@ -154,7 +158,7 @@ def config_validate(ctx: typer.Context) -> None:
         raise typer.Exit(code=3)
 
 
-@app.command()
+@app.command(no_args_is_help=True)
 def plan(
     ctx: typer.Context,
     requirement: str = typer.Argument(..., help="Task/requirement text to plan."),
@@ -252,7 +256,7 @@ def plan(
     emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@app.command()
+@app.command(no_args_is_help=True)
 def review(
     ctx: typer.Context,
     target: Path = typer.Argument(..., exists=True, help="File or directory to review."),
@@ -344,7 +348,7 @@ def review(
     emit_summary(summary, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@app.command()
+@app.command(no_args_is_help=True)
 def run(
     ctx: typer.Context,
     activity: str = typer.Option(..., "--activity", help="Activity name."),
@@ -523,7 +527,7 @@ def providers_list(ctx: typer.Context) -> None:
     _emit(providers, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@providers_app.command("show")
+@providers_app.command("show", no_args_is_help=True)
 def providers_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -539,7 +543,7 @@ def providers_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     _emit(data, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@providers_app.command("edit")
+@providers_app.command("edit", no_args_is_help=True)
 def providers_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -607,7 +611,7 @@ def roles_list(ctx: typer.Context) -> None:
     _emit(roles, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@roles_app.command("show")
+@roles_app.command("show", no_args_is_help=True)
 def roles_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -626,7 +630,7 @@ def roles_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     _emit(data, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@roles_app.command("edit")
+@roles_app.command("edit", no_args_is_help=True)
 def roles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -703,7 +707,7 @@ def profiles_list(ctx: typer.Context) -> None:
     _emit(profiles, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@profiles_app.command("show")
+@profiles_app.command("show", no_args_is_help=True)
 def profiles_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -720,7 +724,7 @@ def profiles_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     _emit(data, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@profiles_app.command("edit")
+@profiles_app.command("edit", no_args_is_help=True)
 def profiles_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -793,7 +797,7 @@ def recipes_list(ctx: typer.Context) -> None:
     _emit(recipes, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@recipes_app.command("show")
+@recipes_app.command("show", no_args_is_help=True)
 def recipes_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -812,7 +816,7 @@ def recipes_show(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     _emit(data, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@recipes_app.command("edit")
+@recipes_app.command("edit", no_args_is_help=True)
 def recipes_edit(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
     conn = ensure_db(ctx.obj["db"])
     with UnitOfWork(conn) as uow:
@@ -885,7 +889,7 @@ def prompts_list(ctx: typer.Context) -> None:
     _emit(prompts, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@prompts_app.command("export")
+@prompts_app.command("export", no_args_is_help=True)
 def prompts_export(ctx: typer.Context, path: Path = typer.Argument(...)) -> None:
     """Export prompt templates to a JSON file."""
     conn = ensure_db(ctx.obj["db"])
@@ -907,7 +911,7 @@ def prompts_export(ctx: typer.Context, path: Path = typer.Argument(...)) -> None
         typer.echo(f"Exported {len(prompts)} prompts to {path}")
 
 
-@prompts_app.command("import")
+@prompts_app.command("import", no_args_is_help=True)
 def prompts_import(ctx: typer.Context, path: Path = typer.Argument(..., exists=True, readable=True)) -> None:
     """Import prompt templates from a JSON file."""
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -1015,7 +1019,7 @@ def _find_prompt(uow: UnitOfWork, key: str, role: str | None, family: str | None
     return uow.prompts.find_by_key(parts[0], parts[1], parts[2], prompt_family=family, role_preset_id=role_id)
 
 
-@prompts_app.command("show")
+@prompts_app.command("show", no_args_is_help=True)
 def prompts_show(
     ctx: typer.Context,
     key: str = typer.Argument(...),
@@ -1043,7 +1047,7 @@ def prompts_show(
     _emit(data, ctx.obj["json"], ctx.obj["quiet"])
 
 
-@prompts_app.command("edit")
+@prompts_app.command("edit", no_args_is_help=True)
 def prompts_edit(
     ctx: typer.Context,
     key: str = typer.Argument(...),
